@@ -23,10 +23,10 @@ def calculate_simulation_scores(model) -> dict | None:
         agent.packages_delivered for agent in agents
     )
 
-    # Delivery time is currently used as a proxy for idle time.
-    # TODO: Distinguish necessary delivery time from unnecessary idling.
+    # Aggregate idle time across all agents.
+    # Exclude necessary stops for loading, delivery and parking.
     total_idle_time = sum(
-        agent.time_delivering_seconds for agent in agents
+        agent.time_idle_seconds for agent in agents
     )
 
     # ── Averages ─────────────────────────────────────────
