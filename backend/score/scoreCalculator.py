@@ -4,6 +4,9 @@ Score Calculator — Autonomous Vehicle
 Calculates a weighted total score (0–100) across 6 categories:
   Environment | Economic | Social | Energy | Safety | Maintenance
 
+The scoring parameters are defined in constants.py. Numerical examples
+in the docstrings use the default constants.
+
 The final score is a weighted average of all category subscores.
 Each subscore is independently calculated on a 0–100 scale so that
 categories stay comparable regardless of their units (grams, euros,
@@ -11,86 +14,26 @@ seconds, etc.). Weights let you tune how much each category matters
 without touching the formulas themselves.
 
 Usage from another file:
-    from scoreCalculator import calculate_score, TripData, Weights
-    from config import TRIP, WEIGHTS
+    from backend.score.scoreCalculator import calculate_score
+    from backend.score.config import TRIP, WEIGHTS
 
     result = calculate_score(TRIP, WEIGHTS, "car_01")
     # Returns a flat dict:
     # { "car_id": "car_01", "environment": 72.3, ..., "total": 73.93 }
 """
-
-from dataclasses import dataclass
-
-# ─────────────────────────────────────────────
-# Data structures
-# ─────────────────────────────────────────────
-
-@dataclass
-class TripData:
-    """
-    All measured values for a single trip. Fill in via config.py.
-
-    Using a dataclass keeps all inputs in one place and makes it
-    immediately clear what the calculator expects. It also allows
-    type hints so mistakes (e.g. passing a string instead of a float)
-    are easier to catch early.
-    """
-
-    # ── Environment ──────────────────────────────────────────────────
-    co2_emission_g_per_km:   float   # CO₂ emission in grams per km
-
-    # ── Economic ─────────────────────────────────────────────────────
-    distance_km:             float   # Distance travelled in km
-    cost_per_km:             float   # Variable cost per km (€)
-    revenue_per_package:     float   # Revenue per trip (€)
-    start_budget:            float   # Total budget available for the fleet/period (€)
-    budget_spent:            float   # Total amount spent so far from the budget (€)
-
-    # ── Social ───────────────────────────────────────────────────────
-    is_rush_hour:            bool    # Driving during rush hour? (True/False)
-    # school_zone: bool               # To be implemented later
-
-    # ── Energy ───────────────────────────────────────────────────────
-    soc_start_pct:           float   # State of Charge at start of trip [0–100]
-    soc_end_pct:             float   # State of Charge at end of trip [0–100]
-
-    # ── Safety ───────────────────────────────────────────────────────
-    pid_crash_value:         float   # PID deviation related to cornering [0–10]
-    is_wrong_way:            bool    # Wrong-way driving detected? (True/False)
-    idle_time_sec:           float   # Unnecessary idle time in seconds
-
-    # ── Maintenance ──────────────────────────────────────────────────
-    speed_value:             float   # Abstract speed value from vehicle [0–100]
-    pid_wear_value:          float   # PID correction intensity [0–1]
-
-
-@dataclass
-class Weights:
-    """
-    Category weights that control how much each subscore contributes
-    to the final total. They do not need to sum to 100 — the formula
-    divides by the sum of all weights, so only the relative ratios
-    matter. Example: weights of 20/20/10 give the same result as
-    40/40/20.
-
-    rush_penalty is not a category weight but a penalty magnitude:
-    it defines how many points are deducted from the social score
-    when the vehicle drives during rush hour.
-    """
-    environment:  float   # Weight for environment score
-    economic:     float   # Weight for economic score
-    social:       float   # Weight for social score
-    energy:       float   # Weight for energy score
-    safety:       float   # Weight for safety score
-    maintenance:  float   # Weight for maintenance score
-    rush_penalty: float   # Point deduction applied to social score during rush hour [0–100]
+from backend.score import constants
+from backend.score.models import TripData, Weights
 
 
 # ─────────────────────────────────────────────
 # Helper function
 # ─────────────────────────────────────────────
 
-def clamp(value: float, minimum: float = 0.0, maximum: float = 100.0) -> float:
+def clamp(
+    value: float,
+    minimum: float = constants.MIN_SCORE,
+    maximum: float = constants.MAX_SCORE,
+) -> float:
     """
     Keeps a value within [minimum, maximum].
 
@@ -100,6 +43,19 @@ def clamp(value: float, minimum: float = 0.0, maximum: float = 100.0) -> float:
     or scores above 100, which would break the weighted average.
     """
     return max(minimum, min(maximum, value))
+
+
+def calculate_route_penalty(route_length_km: float, max_penalty: float) -> float:
+    """Scale route distance against the configured reference distance.
+
+    The penalty increases linearly until max_penalty is reached.
+    Negative distances produce no penalty.
+    """
+    return clamp(
+        (route_length_km / constants.ROUTE_REFERENCE_KM) * max_penalty,
+        0.0,
+        max_penalty,
+    )
 
 
 # ─────────────────────────────────────────────
@@ -124,8 +80,8 @@ def score_environment(data: TripData, route_length_km: float | None = None) -> f
     Route-length penalty (optional):
         route_penalty = clamp((route_length_km / 50) * 40, 0, 40)
 
-        Only applied when route_length_km is provided (i.e. when a
-        car_id is passed to calculate_score). Longer routes mean more
+        Applied when route_length_km is provided. calculate_score only
+        forwards this distance when car_id is also provided. Longer routes mean more
         total CO₂ emitted over the journey, even at the same g/km rate,
         so they carry a stronger environmental penalty than economic or
         maintenance. The ceiling of 40 points reflects that distance is
@@ -135,13 +91,15 @@ def score_environment(data: TripData, route_length_km: float | None = None) -> f
             route  25 km → 20-point deduction   (moderate total output)
             route  50 km → 40-point deduction   (maximum penalty)
     """
-    base_score = clamp(100 - data.co2_emission_g_per_km / 3)
+    base_score = clamp(constants.MAX_SCORE - data.co2_emission_g_per_km / constants.CO2_EMISSION_DIVISOR)
 
     if route_length_km is not None:
-        # Scale route length to a max deduction of 40 pts over a 50 km window.
+        # With default constants, scale route length to a max deduction of 40 pts over a 50 km window.
         # Environment gets the largest cap because total CO₂ output scales
         # directly with distance — twice the route means twice the emissions.
-        route_penalty = clamp((route_length_km / 50) * 40, 0, 40)
+        route_penalty = calculate_route_penalty(
+            route_length_km, constants.ENVIRONMENT_MAX_ROUTE_PENALTY
+        )
         return clamp(base_score - route_penalty)
 
     return base_score
@@ -185,8 +143,8 @@ def score_economic(data: TripData, route_length_km: float | None = None) -> floa
     Route-length penalty (optional):
         route_penalty = clamp((route_length_km / 50) * 30, 0, 30)
 
-        Only applied when route_length_km is provided (i.e. when a
-        car_id is passed to calculate_score). Longer routes reduce the
+        Applied when route_length_km is provided. calculate_score only
+        forwards this distance when car_id is also provided. Longer routes reduce the
         economic score because they increase operating costs, raise the
         risk of delays, and consume more resources per delivery.
 
@@ -205,28 +163,30 @@ def score_economic(data: TripData, route_length_km: float | None = None) -> floa
     if data.revenue_per_package > 0:
         # Express profit as a percentage of revenue to normalise across
         # trips with different price points.
-        profit_score = clamp(profit / data.revenue_per_package * 100)
+        profit_score = clamp(profit / data.revenue_per_package * constants.MAX_SCORE)
     else:
         # No revenue means no meaningful profit ratio can be calculated.
-        profit_score = 0.0
+        profit_score = constants.MIN_SCORE
 
     if data.start_budget > 0:
         # Derive the percentage used directly from euros spent vs.
         # the configured start budget, instead of requiring the caller
         # to pre-calculate a percentage.
-        budget_used_pct = (data.budget_spent / data.start_budget) * 100
+        budget_used_pct = (data.budget_spent / data.start_budget) * constants.MAX_SCORE
     else:
         # No budget configured means no meaningful ratio can be calculated.
-        budget_used_pct = 100.0
+        budget_used_pct = constants.MAX_SCORE
 
-    budget_score = clamp(100 - budget_used_pct)
-    base_score   = 0.6 * profit_score + 0.4 * budget_score
+    budget_score = clamp(constants.MAX_SCORE - budget_used_pct)
+    base_score   = constants.PROFIT_WEIGHT * profit_score + constants.BUDGET_WEIGHT * budget_score
 
     if route_length_km is not None:
-        # Scale route length to a max deduction of 30 pts over a 50 km window.
+        # With default constants, scale route length to a max deduction of 30 pts over a 50 km window.
         # Dividing by 50 normalises km to [0–1]; multiplying by 30
         # maps that onto the [0–30] deduction range.
-        route_penalty = clamp((route_length_km / 50) * 30, 0, 30)
+        route_penalty = calculate_route_penalty(
+            route_length_km, constants.ECONOMIC_MAX_ROUTE_PENALTY
+        )
         return clamp(base_score - route_penalty)
 
     return base_score
@@ -251,7 +211,7 @@ def score_social(data: TripData, weights: Weights) -> float:
     as an additional binary flag with its own configurable penalty.
     """
     penalty = weights.rush_penalty if data.is_rush_hour else 0.0
-    return clamp(100 - penalty)
+    return clamp(constants.MAX_SCORE - penalty)
 
 
 def score_energy(data: TripData, route_length_km: float | None = None) -> float:
@@ -276,8 +236,8 @@ def score_energy(data: TripData, route_length_km: float | None = None) -> float:
     Route-length penalty (optional):
         route_penalty = clamp((route_length_km / 50) * 25, 0, 25)
 
-        Only applied when route_length_km is provided (i.e. when a
-        car_id is passed to calculate_score). Longer routes drain more
+        Applied when route_length_km is provided. calculate_score only
+        forwards this distance when car_id is also provided. Longer routes drain more
         total charge from the battery regardless of per-km efficiency,
         increasing the risk of arriving with insufficient charge and
         reducing fleet flexibility. The ceiling is set to 25 points —
@@ -299,13 +259,15 @@ def score_energy(data: TripData, route_length_km: float | None = None) -> float:
         # at the start of the trip.
         efficiency = 0.0
 
-    base_score = clamp(efficiency * 100)
+    base_score = clamp(efficiency * constants.MAX_SCORE)
 
     if route_length_km is not None:
-        # Scale route length to a max deduction of 25 pts over a 50 km window.
+        # With default constants, scale route length to a max deduction of 25 pts over a 50 km window.
         # Kept lower than environment (40) since SoC delta already partly
         # reflects how much distance was covered.
-        route_penalty = clamp((route_length_km / 50) * 25, 0, 25)
+        route_penalty = calculate_route_penalty(
+            route_length_km, constants.ENERGY_MAX_ROUTE_PENALTY
+        )
         return clamp(base_score - route_penalty)
 
     return base_score
@@ -326,8 +288,7 @@ def score_safety(data: TripData) -> float:
 
         Multiplying by 8 maps the range [0–10] to [0–80] pts deduction.
         pid_crash_value of 10 (worst case) loses 80 points, leaving a
-        minimum score of 20. A score of 0 would imply the vehicle is
-        completely broken, not just driving erratically.
+        minimum score of 20. Other deductions can reduce the combined safety score to 0.
 
     Wrong-way driving (fixed 30 pt deduction):
         This is a hard, binary event — the vehicle either drove the
@@ -348,18 +309,18 @@ def score_safety(data: TripData) -> float:
     The three deductions are intentionally kept separate so they can be
     adjusted independently in the future.
     """
-    # Scale PID crash error to a max deduction of 80 pts over a [0–10] range.
-    deduction_pid   = clamp(8 * data.pid_crash_value, 0, 80)
+    # With default constants, scale PID crash error to a max deduction of 80 pts over a [0–10] range.
+    deduction_pid   = clamp(constants.PID_CRASH_FACTOR * data.pid_crash_value, 0.0, constants.MAX_PID_CRASH_PENALTY)
 
     # Fixed penalty for wrong-way driving — binary event, no scaling needed.
-    deduction_wrong = 30 if data.is_wrong_way else 0
+    deduction_wrong = constants.WRONG_WAY_PENALTY if data.is_wrong_way else 0.0
 
-    # Scale idle time to a max deduction of 20 pts over a 120-second window.
+    # With default constants, scale idle time to a max deduction of 20 pts over a 120-second window.
     # Dividing by 120 normalises seconds to [0–1]; multiplying by 20
     # maps that onto the [0–20] deduction range.
-    deduction_idle  = clamp((data.idle_time_sec / 120) * 20, 0, 20)
+    deduction_idle  = clamp((data.idle_time_sec / constants.IDLE_TIME_REFERENCE_SEC) * constants.MAX_IDLE_TIME_PENALTY, 0.0, constants.MAX_IDLE_TIME_PENALTY)
 
-    return clamp(100 - deduction_pid - deduction_wrong - deduction_idle)
+    return clamp(constants.MAX_SCORE - deduction_pid - deduction_wrong - deduction_idle)
 
 
 def score_maintenance(data: TripData, route_length_km: float | None = None) -> float:
@@ -401,8 +362,8 @@ def score_maintenance(data: TripData, route_length_km: float | None = None) -> f
     Route-length penalty (optional):
         route_penalty = clamp((route_length_km / 50) * 20, 0, 20)
 
-        Only applied when route_length_km is provided (i.e. when a
-        car_id is passed to calculate_score). Longer routes accumulate
+        Applied when route_length_km is provided. calculate_score only
+        forwards this distance when car_id is also provided. Longer routes accumulate
         more wear on tyres, brakes, and drive components regardless of
         speed or steering style. The ceiling is the lowest of the four
         affected categories (20 pts) because speed and PID already
@@ -414,20 +375,22 @@ def score_maintenance(data: TripData, route_length_km: float | None = None) -> f
             route  50 km → 20-point deduction   (maximum penalty)
     """
     # Speed-based wear: higher speed = more engine/brake wear
-    speed_score = clamp(100 - data.speed_value * 0.6)
+    speed_score = clamp(constants.MAX_SCORE - data.speed_value * constants.SPEED_WEAR_FACTOR)
 
     # PID-based wear: invert pid_wear_value so 0 (stable) → 100 pts,
     # 1 (constant correction) → 0 pts
-    pid_score = clamp((1 - data.pid_wear_value) * 100)
+    pid_score = clamp((1 - data.pid_wear_value) * constants.MAX_SCORE)
 
     # Combine: both factors matter equally for overall mechanical health
-    base_score = 0.5 * speed_score + 0.5 * pid_score
+    base_score = constants.SPEED_WEIGHT * speed_score + constants.PID_WEAR_WEIGHT * pid_score
 
     if route_length_km is not None:
-        # Scale route length to a max deduction of 20 pts over a 50 km window.
+        # With default constants, scale route length to a max deduction of 20 pts over a 50 km window.
         # Lowest cap of the four categories — speed/PID already cover the
         # main wear drivers; this adds the raw distance accumulation effect.
-        route_penalty = clamp((route_length_km / 50) * 20, 0, 20)
+        route_penalty = calculate_route_penalty(
+            route_length_km, constants.MAINTENANCE_MAX_ROUTE_PENALTY
+        )
         return clamp(base_score - route_penalty)
 
     return base_score
@@ -479,14 +442,15 @@ def calculate_score(data: TripData, weights: Weights, car_id=None, route_length_
     weights          : Weights           — category weights (from config.py)
     car_id           : any               — (optional, default None) identifier for the car
     route_length_km  : float | None      — (optional, default None) planned route length in km;
-                                           only affects the economic score when car_id is provided
+                                           affects environment, economic, energy and maintenance
+                                           when car_id is provided
 
     Returns
     -------
     Flat dict with keys:
         [car_id (if provided)], environment, economic, social, energy, safety, maintenance, total
     """
-    # Only pass route_length_km to score_economic when a car_id is present.
+    # Only pass route_length_km to route-aware scores when a car_id is present.
     # Without a car_id the caller is doing a generic calculation where
     # route context is not meaningful, so the penalty is skipped.
     effective_route_length = route_length_km if car_id is not None else None

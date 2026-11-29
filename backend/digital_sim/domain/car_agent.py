@@ -49,6 +49,7 @@ class CarAgent(mesa.Agent):
         self.time_delivering_seconds = 0.0
         self.time_parked_seconds = 0.0
         self.time_loading_packages_seconds = 0.0
+        self.time_idle_seconds = 0.0
         self._last_status = None
 
     def agent_cycle(self):
@@ -154,13 +155,18 @@ class CarAgent(mesa.Agent):
         if can_move:
             self._movement_controller.update()
 
+
     def _update_status_tracking(self, dt: float):
-        """Track time spent in each status.
+        """Track time spent in each supported status.
+
+        Idle time represents time spent stationary during an active
+        route, excluding package delivery, loading and parking.
 
         Args:
             dt: Time delta for this step
         """
         current_status = self.status
+
         if self._last_status is None:
             self._last_status = current_status
 
@@ -172,6 +178,8 @@ class CarAgent(mesa.Agent):
             self.time_parked_seconds += dt
         elif current_status == CarStatus.LOADING_PACKAGES:
             self.time_loading_packages_seconds += dt
+        elif current_status == CarStatus.IDLE:
+            self.time_idle_seconds += dt
 
         self._last_status = current_status
 
