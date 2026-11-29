@@ -1,4 +1,5 @@
-from backend.score.scoreCalculator import TripData, calculate_score
+from backend.score.models import TripData
+from backend.score.scoreCalculator import calculate_score
 from backend.score.config import WEIGHTS, TRIP
 
 

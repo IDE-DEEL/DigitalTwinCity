@@ -16,7 +16,7 @@ Then import in your own script:
     print(result["total"])
 """
 
-from backend.score.scoreCalculator import TripData, Weights
+from backend.score.models import TripData, Weights
 
 
 # ─────────────────────────────────────────────
