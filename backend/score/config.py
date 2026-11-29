@@ -1,94 +1,140 @@
-"""
-config.py — Input values & weights
-=====================================
-Fill in all variables here for the score calculation.
-Then import in your own script:
 
-    from config import TRIP, WEIGHTS
-    from scoreCalculator import calculate_score
+"""
+config.py - Default input values and weights
+===========================================
+
+Defines the default trip data and category weights used by the
+score calculation system.
+
+TripData contains the input measurements required by the calculator.
+The simulation replaces applicable default values with collected
+simulation statistics.
+
+Weights determine the relative importance of each scoring category.
+Fixed calculation factors and penalty limits are defined in constants.py.
+
+Usage:
+
+    from backend.score.config import TRIP, WEIGHTS
+    from backend.score.scoreCalculator import calculate_score
 
     result = calculate_score(TRIP, WEIGHTS)
     print(result["total"])
 
-    # Optionally pass route_length_km to penalise longer routes on the
-    # economic score. Only has an effect when car_id is also provided.
-    result = calculate_score(TRIP, WEIGHTS, "car_01", route_length_km=12.5)
+    # Optionally apply route-length penalties to the environment,
+    # economic, energy and maintenance scores.
+    # Only has an effect when car_id is also provided.
+    result = calculate_score(
+        TRIP, WEIGHTS, "car_01", route_length_km=12.5
+    )
     print(result["total"])
 """
 
 from backend.score.models import TripData, Weights
 
 
-# ─────────────────────────────────────────────
-# Trip data
-# ─────────────────────────────────────────────
+# ---------------------------------------------
+# Default trip data
+# ---------------------------------------------
 
 TRIP = TripData(
 
-    # ── Environment ──────────────────────────
-    co2_emission_g_per_km   = 2.0,   # float  | CO₂ emission in grams per km
-                                     #         | 0 g/km → 100 pts, 300 g/km → 0 pts
+    # -- Environment --------------------------
+    # CO2 emission rate in grams per kilometre.
+    # With default constants: 0 g/km = 100 pts,
+    # 300 g/km = 0 pts.
+    co2_emission_g_per_km=2.0,
 
-    # ── Economic ─────────────────────────────
-    distance_km             = 2.0,   # float  | Distance travelled in km
+    # -- Economic -----------------------------
+    # Distance travelled in kilometres.
+    distance_km=2.0,
 
-    cost_per_km             = 2.0,   # float  | Variable cost per km in euros
-                                     #         | e.g. 0.30 = 30 cents per km
+    # Variable operating cost per kilometre in euros.
+    # Example: 0.30 = 30 cents per kilometre.
+    cost_per_km=2.0,
 
-    revenue_per_package     = 5.0,   # float  | Revenue per trip in euros
-                                     #         | e.g. 8.0
+    # Revenue per delivered package in euros.
+    # The simulation multiplies this value by the number of
+    # delivered packages before passing total revenue to the calculator.
+    # The calculator currently interprets this field as total revenue.
+    revenue_per_package=5.0,
 
-    start_budget             = 1000.0,   # float  | Total budget available for the fleet/period in euros
-                                         #         | e.g. 1000.0 = €1000 total budget to spend
+    # Total available budget for the fleet or scoring period in euros.
+    start_budget=1000.0,
 
-    budget_spent             = 70.0,   # float  | Amount already spent from the budget in euros
-                                       #         | e.g. 70.0 = €70 spent so far
+    # Amount already spent from the available budget in euros.
+    budget_spent=70.0,
 
-    # ── Social ───────────────────────────────
-    is_rush_hour            = False,   # bool   | Driving during rush hour? True or False
+    # -- Social -------------------------------
+    # Indicates whether driving takes place during rush hour.
+    is_rush_hour=False,
 
-    # school_zone           = False ,   # bool   | To be implemented later
+    # School zone scoring is not implemented yet.
 
-    # ── Energy ───────────────────────────────
-    soc_start_pct           = 10.0,   # float  | State of Charge at start of trip [0–100]
-                                     #         | e.g. 90 = battery 90% full
+    # -- Energy -------------------------------
+    # Battery state of charge at the start of the trip [0-100].
+    # Example: 90.0 = battery is 90% charged.
+    soc_start_pct=10.0,
 
-    soc_end_pct             = 8.0,   # float  | State of Charge at end of trip [0–100]
-                                     #         | e.g. 60 = battery 60% full after trip
+    # Battery state of charge at the end of the trip [0-100].
+    soc_end_pct=8.0,
 
-    # ── Safety ───────────────────────────────
-    pid_crash_value         = 0.0,   # float  | PID deviation for cornering [0.0–10.0]
-                                     #         | 0 = perfect steering, 10 = completely off track
+    # -- Safety -------------------------------
+    # Normalised PID deviation [0.0-10.0].
+    # 0.0 = stable steering, 10.0 = maximum PID penalty.
+    # Currently a static default value.
+    pid_crash_value=0.0,
 
-    is_wrong_way            = False,   # bool   | Wrong-way driving detected? True or False
+    # Indicates whether wrong-way driving has been detected.
+    # The simulation currently uses lane departure as a proxy.
+    is_wrong_way=False,
 
-    idle_time_sec           = 2.0,   # float  | Unnecessary idle time in seconds
-                                     #         | e.g. 10 = idled for 10 seconds unnecessarily
+    # Unnecessary idle time in seconds.
+    # Simulation idle time excludes loading, delivery and parking.
+    idle_time_sec=2.0,
 
-    # ── Maintenance ──────────────────────────
-    speed_value             = 30.0,   # float  | Abstract speed value from vehicle [0–100]
-                                     #         | 0 = slowest, 100 = fastest; higher = more wear
+    # -- Maintenance --------------------------
+    # Abstract vehicle speed value [0-100], not kilometres per hour.
+    # Higher values result in a higher speed-based wear penalty.
+    speed_value=30.0,
 
-    pid_wear_value          = 0.0,   # float  | PID correction intensity [0.0–1.0]
-                                     #         | 0.0 = stable steering, 1.0 = heavy correction
+    # Normalised PID correction intensity [0.0-1.0].
+    # 0.0 = stable steering, 1.0 = maximum PID wear.
+    # Currently a static default value.
+    pid_wear_value=0.0,
 )
 
 
-# ─────────────────────────────────────────────
-# Weights
-# ─────────────────────────────────────────────
-# Do not need to sum to 100 — automatically normalised.
-# Higher value = category counts more towards the final score.
+# ---------------------------------------------
+# Default category weights
+# ---------------------------------------------
+# Category weights do not need to sum to 100.
+# The calculator normalises them automatically.
+# A higher weight gives a category more influence
+# on the final weighted score.
 
 WEIGHTS = Weights(
 
-    environment  = 2.0,   # float  | Weight for environment score
-    economic     = 10.0,   # float  | Weight for economic score
-    social       = 1.0,   # float  | Weight for social score
-    energy       = 15.0,   # float  | Weight for energy score
-    safety       = 3.0,   # float  | Weight for safety score
-    maintenance  = 2.0,   # float  | Weight for maintenance score
+    # Relative weight of the environment score.
+    environment=2.0,
 
-    rush_penalty = 0.0,   # float  | Point deduction for driving in rush hour [0–100]
-                          #         | e.g. 20 = 20 point deduction on social score
+    # Relative weight of the economic score.
+    economic=10.0,
+
+    # Relative weight of the social score.
+    social=1.0,
+
+    # Relative weight of the energy score.
+    energy=15.0,
+
+    # Relative weight of the safety score.
+    safety=3.0,
+
+    # Relative weight of the maintenance score.
+    maintenance=2.0,
+
+    # Point deduction from the social score during rush hour [0-100].
+    # A value of 0 disables the rush hour penalty.
+    # This is a penalty setting, not a category weight.
+    rush_penalty=0.0,
 )
