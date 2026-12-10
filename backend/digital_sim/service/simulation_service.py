@@ -1,4 +1,8 @@
 import logging
+from dataclasses import replace
+
+from backend.score.config import WEIGHTS
+from backend.digital_sim.controller.v1.score_config_validator import ScoreConfigPayload
 
 from backend.core.error_logging import log_unexpected_error
 
@@ -27,6 +31,7 @@ class SimulationService:
         self.model = None
         self.is_running = False
         self.is_paused = False
+        self._score_weights = replace(WEIGHTS)
     
     def start_simulation(self, parameters: dict):
         """
@@ -35,6 +40,12 @@ class SimulationService:
         Args:
             parameters: Dictionary containing cars, carTargetSpeed, scenario, and housesOnRoutes
         """
+        # Validate and prepare an independent score configuration.
+        score_config = ScoreConfigPayload.model_validate(
+            parameters.get("scoreConfig", {})
+        )
+        score_weights = replace(WEIGHTS, **score_config.weights.model_dump())
+
         # Clean up any existing model before starting a new simulation
         if self.model is not None:
             self.dispose()
@@ -78,6 +89,7 @@ class SimulationService:
             demo_mode=demo_mode,
             demo_routes=demo_routes,
         )
+        self._score_weights = score_weights
         self.is_paused = False
         self.is_running = True
 
@@ -135,7 +147,10 @@ class SimulationService:
 
     def get_current_statistics(self):
         simulation_stats = get_simulation_statistics(self.model)
-        trip_scores = calculate_simulation_scores(self.model)
+        trip_scores = calculate_simulation_scores(
+            self.model,
+            self._score_weights,
+        )
 
         return {
             "simulation_stats": simulation_stats,
