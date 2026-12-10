@@ -18,7 +18,7 @@ import { useDigitalSimulation } from '../useDigitalSimulation.js';
 beforeEach(() => {
   vi.clearAllMocks(); deps.mounted.length = 0; deps.unmounted.length = 0; deps.watchers.length = 0;
   deps.ws.isConnected = true; deps.ws.send.mockReturnValue(true);
-  deps.state.isSimulating = false; deps.state.isPaused = false; deps.state.cachedCsvData = null; deps.state.cachedCsvStep = null; deps.state.currentStep = 1;
+  deps.state.isStarting = false; deps.state.isSimulating = false; deps.state.isPaused = false; deps.state.cachedCsvData = null; deps.state.cachedCsvStep = null; deps.state.currentStep = 1;
   deps.params.simulationStartPayload = { cars: [{ routeName: 'route_1' }], scenario: { houses: [{ routeNames: ['route_1'] }] } };
   vi.useFakeTimers();
 });
@@ -46,6 +46,12 @@ describe('Digital simulation orchestration', () => {
     deps.params.simulationStartPayload.scenario.houses = [{ routeNames: ['missing'] }];
     expect(api.startSimulation()).toBe(true);
     expect(deps.ws.send).toHaveBeenCalledWith(expect.objectContaining({ command: 'start', parameters: expect.objectContaining({ demoMode: false, demoRoutes: [] }) }));
+    expect(deps.state.handleSimulationStarted).not.toHaveBeenCalled();
+    expect(deps.state.isStarting).toBe(true);
+    expect(api.startSimulation()).toBe(false);
+    const handler = deps.ws.registerResponseHandler.mock.calls.find(([key]) => key === 'simulation_started')[1];
+    handler({ result: { step: 0 } });
+    expect(deps.state.isStarting).toBe(false);
     expect(deps.toast.info).toHaveBeenCalled();
     expect(deps.state.handleSimulationStarted).toHaveBeenCalledOnce();
   });
@@ -99,5 +105,48 @@ describe('Digital simulation orchestration', () => {
     handler({ status: 'error', message: 'failed' }); await expect(promise).rejects.toThrow('failed');
     const timeout = api.exportDataAsCSV(); const assertion = expect(timeout).rejects.toThrow('Request timeout');
     vi.advanceTimersByTime(120000); await assertion;
+  });
+});
+
+
+describe('Score configuration start lifecycle', () => {
+  it('forwards selected weights and waits for acknowledgement', () => {
+    const weights = { environment: 0, economic: 20, social: 0, energy: 0, safety: 0, maintenance: 0 };
+    deps.params.simulationStartPayload.scoreConfig = { weights };
+    const api = useDigitalSimulation();
+    expect(api.startSimulation()).toBe(true);
+    expect(deps.ws.send).toHaveBeenCalledWith(expect.objectContaining({ command: 'start', parameters: expect.objectContaining({ scoreConfig: { weights } }) }));
+    expect(deps.state.handleSimulationStarted).not.toHaveBeenCalled();
+    expect(api.startSimulation()).toBe(false);
+    expect(deps.ws.send).toHaveBeenCalledOnce();
+    deps.ws.registerResponseHandler.mock.calls.find(([key]) => key === 'simulation_started')[1]({ result: { step: 0 } });
+    expect(deps.state.handleSimulationStarted).toHaveBeenCalledOnce();
+    vi.advanceTimersByTime(30000);
+    expect(deps.ws.disconnect).not.toHaveBeenCalled();
+  });
+  it('disconnects after an unanswered start request', () => {
+    const api = useDigitalSimulation();
+    api.startSimulation();
+    vi.advanceTimersByTime(29999);
+    expect(deps.state.isStarting).toBe(true);
+    expect(deps.ws.disconnect).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(deps.state.isStarting).toBe(false);
+    expect(deps.ws.disconnect).toHaveBeenCalledOnce();
+    expect(deps.toast.error).toHaveBeenCalled();
+    expect(deps.state.handleSimulationStarted).not.toHaveBeenCalled();
+  });
+  it('cancels a pending start on connection loss or start rejection', () => {
+    const api = useDigitalSimulation();
+    deps.mounted[0]();
+    api.startSimulation();
+    const cancel = deps.ws.connect.mock.calls[0][2];
+    cancel();
+    expect(deps.state.isStarting).toBe(false);
+    const handler = deps.ws.registerResponseHandler.mock.calls.find(([key]) => key === 'simulation_started')[1];
+    handler({ result: { step: 0 } });
+    expect(deps.state.handleSimulationStarted).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(30000);
+    expect(deps.ws.disconnect).not.toHaveBeenCalled();
   });
 });

@@ -86,11 +86,15 @@ async def websocket_simulation_endpoint(websocket: WebSocket):
                             )
                         )
 
-                    except ValidationError:
+                    except ValidationError as error:
+                        score_error = any(item["loc"] and item["loc"][0] == "scoreConfig" for item in error.errors())
                         await websocket.send_json({
                             "command": "error",
                             "result": {
                                 "type": "validation_error",
+                                "request": "start",
+                                "message": ("Invalid score settings: use weights from 0 to 20 with at least one positive weight."
+                                            if score_error else "Invalid simulation parameters."),
                             },
                         })
 

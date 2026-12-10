@@ -6,7 +6,7 @@ import { useSimulationPageControls } from '../../composables/useSimulationPageCo
 import { useCarColors } from '../../composables/useCarColors.js';
 import { getLaneLayerForSimulation } from '../../logic/service/laneService.js';
 import { Slider, DropDown, RadioGroup, SimulationTable, WebSocketStatus, RoutePolyline, Car, BaseButton, BarChart, SimulationControls } from "../CustomComponents.js";
-import { ControlPanel, SimulationDisplay, StatisticsModal, HouseLabelsOverlay, VisualizePanel, SimulationRunStats, TripScore } from '../AreaComponents.js';
+import { ControlPanel, SimulationDisplay, StatisticsModal, HouseLabelsOverlay, VisualizePanel, SimulationRunStats, TripScore, ScoreConfigModal } from '../AreaComponents.js';
 import { devTileCoordinateOverlay, devLaneDebugOverlay, devHouseDetectionZonesOverlay, devRouteBuilder, devSensorDebugOverlay } from '../../development/DevtoolComponents.js';
 import '../../assets/MainContent.css';
 
@@ -34,6 +34,13 @@ const {
     exportDataAsCSV,
 } = useSimulationPageControls({ paramStore, stateStore, wsStore });
 const { getColorForCarAndRoute } = useCarColors();
+const isScoreConfigOpen = ref(false);
+const scoreConfigLocked = computed(() => stateStore.isStarting || stateStore.isSimulating || stateStore.isPaused || demoEnabled.value);
+function saveScoreWeights(weights) {
+    if (!scoreConfigLocked.value && paramStore.setScoreWeights(weights)) {
+        isScoreConfigOpen.value = false;
+    }
+}
 const MAX_PACKAGES = 25;
 const MIN_PACKAGES = 1;
 const lanes = computed(() => getLaneLayerForSimulation());
@@ -187,7 +194,7 @@ const toggleSensorDebug = () => {
                 <Slider 
                     class="slider-area" 
                     :name="langStore.getLabel('parameters.carSpeed')"
-                    :disabled="stateStore.isSimulating"
+                    :disabled="stateStore.isStarting || stateStore.isSimulating"
                     :min="MIN_SPEED"
                     :max="MAX_SPEED"
                     type="speed" 
@@ -196,7 +203,7 @@ const toggleSensorDebug = () => {
                 <DropDown 
                     class="scenario-area" 
                     :name="langStore.getLabel('parameters.scenario')"
-                    :disabled="stateStore.isSimulating"
+                    :disabled="stateStore.isStarting || stateStore.isSimulating"
                     type="scenario" 
                     :list="paramStore.scenarioOptions" 
                     v-model="paramStore.scenario"
@@ -212,7 +219,7 @@ const toggleSensorDebug = () => {
                     :route-options="paramStore.routeOptions"
                     :name="langStore.getLabel('carTable.header')"
                     :live-agents="stateStore.agentState"
-                    :disabled="stateStore.isSimulating"
+                    :disabled="stateStore.isStarting || stateStore.isSimulating"
                     :headers="[
                         langStore.getLabel('carTable.carId'),
                         langStore.getLabel('carTable.energy'),
@@ -229,11 +236,15 @@ const toggleSensorDebug = () => {
                     class="radio-group-area" 
                     :name="langStore.getLabel('controls.simulationSpeed')" 
                     :list="SIMULATION_SPEED_OPTIONS" 
+                    :disabled="stateStore.isStarting"
                     v-model="paramStore.simulationSpeed"
                 ></RadioGroup>
             </template>
 
             <template #statistics-button>
+                <BaseButton variant="statistics" @click="isScoreConfigOpen = true">
+                    Score settings
+                </BaseButton>
                 <!-- <div class="stats-button-container"> -->
                     <BaseButton @click="handleStatsOpen" variant="statistics"> {{ langStore.getLabel('generalStats.title') }} </BaseButton>
                 <!-- </div> -->
@@ -246,7 +257,7 @@ const toggleSensorDebug = () => {
                     :showResetButton="false"
                     :resetOnStart="true"
                     :isPaused="stateStore.isPaused"
-                    :startDisabled="demoEnabled || stateStore.isSimulating || allCarsHaveInactiveRoute || !wsStore.isConnected"
+                    :startDisabled="stateStore.isStarting || demoEnabled || stateStore.isSimulating || allCarsHaveInactiveRoute || !wsStore.isConnected"
                     :stopDisabled="!stateStore.isSimulating"
                     variant="simulation"
                     @start="handleSimulationStart"
@@ -255,13 +266,21 @@ const toggleSensorDebug = () => {
                 />
                 <BaseButton
                     variant="statistics"
-                    :disabled="!wsStore.isConnected || (!demoEnabled && stateStore.isSimulating)"
+                    :disabled="stateStore.isStarting || !wsStore.isConnected || (!demoEnabled && stateStore.isSimulating)"
                     @click="toggleDemo"
 >
                     {{ demoEnabled ? '■ Stop demo' : '▶ Start demo' }}
                 </BaseButton>
             </template>
         </ControlPanel>
+
+        <ScoreConfigModal
+            v-if="isScoreConfigOpen"
+            :weights="paramStore.scoreWeights"
+            :locked="scoreConfigLocked"
+            @save="saveScoreWeights"
+            @close="isScoreConfigOpen = false"
+        />
 
         <!-- Stats Modal -->
         <StatisticsModal

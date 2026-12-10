@@ -19,6 +19,7 @@ export const useSimulationWebSocketStore = defineStore("simulationWebSocket", ()
     const responseHandlers = {};
     let onSimulationUpdate = null;
     let onSimulationEnded = null;
+    let onStartError = null;
 
     const toast = useToast();
     const languageStore = useLanguageStore();
@@ -26,11 +27,12 @@ export const useSimulationWebSocketStore = defineStore("simulationWebSocket", ()
     // ---
     // Connection
     // ---
-    function connect(updateCallback, endedCallback) {
+    function connect(updateCallback, endedCallback, startErrorCallback) {
         if (isConnecting.value || websocket) return;
 
         onSimulationUpdate = updateCallback;
         onSimulationEnded = endedCallback;
+        onStartError = startErrorCallback;
 
         isConnecting.value = true;
         intentionalDisconnect = false;
@@ -52,6 +54,8 @@ export const useSimulationWebSocketStore = defineStore("simulationWebSocket", ()
                 isConnected.value = false;
                 isConnecting.value = false;
                 websocket = null;
+                Object.keys(responseHandlers).forEach(k => delete responseHandlers[k]);
+                onStartError?.();
                 if (shouldNotify) {
                     connectionErrorShown = true;
                     toast.error(languageStore.getToastMessage("error.WS_CONNECTION_ERROR"));
@@ -87,8 +91,9 @@ export const useSimulationWebSocketStore = defineStore("simulationWebSocket", ()
 
                 // 1. response handler (request/response)
                 if (responseHandlers[data.command]) {
-                    responseHandlers[data.command](data);
+                    const handler = responseHandlers[data.command];
                     delete responseHandlers[data.command];
+                    handler(data);
                     return;
                 }
 
@@ -126,9 +131,12 @@ export const useSimulationWebSocketStore = defineStore("simulationWebSocket", ()
                         break;
 
                     case "error":
+                        if (result?.request === "start" || result?.type === "internal_error") {
+                            onStartError?.();
+                        }
                         if (result?.type === "validation_error") {
                             toast.error(
-                                languageStore.getToastMessage("error.SIMULATION_VALIDATION_ERROR")
+                                result?.message || languageStore.getToastMessage("error.SIMULATION_VALIDATION_ERROR")
                             );
                         } else {
                             toast.error("De simulatie kon het verzoek niet verwerken.");
@@ -170,6 +178,7 @@ export const useSimulationWebSocketStore = defineStore("simulationWebSocket", ()
 
         onSimulationUpdate = null;
         onSimulationEnded = null;
+        onStartError = null;
 
         Object.keys(responseHandlers).forEach(k => delete responseHandlers[k]);
     }

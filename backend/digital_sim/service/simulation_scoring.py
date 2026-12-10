@@ -1,10 +1,15 @@
 
-from backend.score.models import TripData
+from dataclasses import replace
+
+from backend.score.models import TripData, Weights
 from backend.score.scoreCalculator import calculate_score
 from backend.score.config import WEIGHTS, TRIP
 
 
-def calculate_simulation_scores(model) -> dict | None:
+def calculate_simulation_scores(
+    model,
+    weights: Weights | None = None,
+) -> dict | None:
     """
     Calculate one aggregated score for the entire simulation run,
     based on combined data from all agents.
@@ -76,4 +81,8 @@ def calculate_simulation_scores(model) -> dict | None:
         pid_wear_value=TRIP.pid_wear_value,
     )
 
-    return calculate_score(trip, WEIGHTS)
+    # Use independent default weights when no configuration is provided.
+    if weights is None:
+        weights = replace(WEIGHTS)
+
+    return calculate_score(trip, weights)

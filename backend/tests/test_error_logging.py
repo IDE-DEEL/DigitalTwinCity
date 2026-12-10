@@ -304,7 +304,13 @@ class AsyncErrorLoggingTests(unittest.IsolatedAsyncioTestCase):
         with self.assertNoLogs("backend.digital_sim.controller.v1.digital_sim_api", level="WARNING"):
             await asyncio.wait_for(digital_sim_api.websocket_simulation_endpoint(socket), timeout=2)
         response = await socket.receive("error")
-        self.assertEqual(response["result"], {"type": "validation_error"})
+        self.assertEqual(
+        response["result"],
+        {
+            "type": "validation_error",
+            "request": "start",
+            "message": "Invalid simulation parameters.",
+        },)
         self.assertNotIn("secret-input", str(response))
 
     async def test_invalid_parameter_container_is_a_validation_error(self):

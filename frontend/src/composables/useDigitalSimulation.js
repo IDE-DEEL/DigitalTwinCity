@@ -15,6 +15,12 @@ export function useDigitalSimulation(onSimulationEndedCallback) {
     const stateStore = useSimulationStateStore();
     const languageStore = useLanguageStore();
     const toast = useToast();
+    let startTimeout;
+
+    function cancelPendingStart() {
+        clearTimeout(startTimeout);
+        stateStore.isStarting = false;
+    }
 
     // ---
     // WebSocket lifecycle management
@@ -22,7 +28,7 @@ export function useDigitalSimulation(onSimulationEndedCallback) {
     onMounted(() => {
         stateStore.resetSimulationState();
 
-        wsStore.connect(stateStore.updateSimulationState, handleSimulationEnded);
+        wsStore.connect(stateStore.updateSimulationState, handleSimulationEnded, cancelPendingStart);
 
         // watch for changes in simulation speed to update the backend simulation
         watch(
@@ -43,6 +49,7 @@ export function useDigitalSimulation(onSimulationEndedCallback) {
             wsStore.send({ command: "stop" });
         }
 
+        cancelPendingStart();
         wsStore.disconnect();
     });
 
@@ -55,6 +62,7 @@ export function useDigitalSimulation(onSimulationEndedCallback) {
             return;
         }
 
+        if (stateStore.isStarting || stateStore.isSimulating) return false;
         const isDemo = demoMode === true;
         const demoRoutes = isDemo
             ? paramStore.cars.flatMap(car =>
@@ -74,17 +82,28 @@ export function useDigitalSimulation(onSimulationEndedCallback) {
             )
             : [];
 
+        stateStore.isStarting = true;
+        wsStore.registerResponseHandler("simulation_started", (response) => {
+            if (!stateStore.isStarting) return;
+            cancelPendingStart();
+            stateStore.resetSimulationState();
+            stateStore.handleSimulationStarted();
+            if (response.result) stateStore.updateSimulationState(response.result);
+            if (!isDemo) validateHousesReachability();
+        });
         const sent = wsStore.send({command: "start", parameters: { ...paramStore.simulationStartPayload, demoMode: isDemo, demoRoutes}});
         if (!sent) {
+            cancelPendingStart();
             toast.error("De simulatie kon niet worden gestart. Controleer de verbinding.");
             return false;
         }
-        stateStore.resetSimulationState();
-        stateStore.handleSimulationStarted();
-
-        if (!isDemo) {
-            validateHousesReachability();
-        }
+        startTimeout = setTimeout(() => {
+            if (!stateStore.isStarting) return;
+            cancelPendingStart();
+            // Close the connection so a late acknowledgement cannot start an orphaned run.
+            wsStore.disconnect();
+            toast.error("De simulatie heeft de start niet bevestigd. Maak opnieuw verbinding.");
+        }, 30000);
         return true;
     }
 
@@ -123,8 +142,9 @@ export function useDigitalSimulation(onSimulationEndedCallback) {
     }
 
     function reconnectWebSocket() {
+        cancelPendingStart();
         wsStore.disconnect();
-        wsStore.connect(stateStore.updateSimulationState, handleSimulationEnded);
+        wsStore.connect(stateStore.updateSimulationState, handleSimulationEnded, cancelPendingStart);
     }
 
     function handleSimulationEnded() {

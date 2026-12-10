@@ -35,6 +35,10 @@ export function useSimulationPageControls({ paramStore, stateStore, wsStore }) {
         }
     });
 
+    watch(() => stateStore.isStarting, (starting, previous) => {
+        if (previous && !starting && !stateStore.isSimulating) demoEnabled.value = false;
+    });
+
     function handleWebsocketReconnect() {
         if (reconnectCooldown.value) return;
         reconnectWebSocket();
@@ -54,7 +58,7 @@ export function useSimulationPageControls({ paramStore, stateStore, wsStore }) {
     function handleStatsOpen() { isStatsModalOpen.value = true; }
 
     function startDemoRun() {
-        if (!demoEnabled.value || !wsStore.isConnected || stateStore.isSimulating) return;
+        if (!demoEnabled.value || !wsStore.isConnected || stateStore.isSimulating || stateStore.isStarting) return;
         const routes = paramStore.routeOptions
             .map(option => option.value)
             .filter(value => value && value !== 'inactive');
@@ -63,7 +67,7 @@ export function useSimulationPageControls({ paramStore, stateStore, wsStore }) {
             ...car,
             routeName: routes[Math.floor(Math.random() * routes.length)],
         }));
-        startSimulation(true);
+        if (startSimulation(true) === false) demoEnabled.value = false;
     }
 
     function toggleDemo() {
