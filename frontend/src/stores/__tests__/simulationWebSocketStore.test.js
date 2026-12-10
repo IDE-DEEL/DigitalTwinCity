@@ -65,9 +65,9 @@ describe('simulation WebSocket', () => {
     const handler = vi.fn();
     const store = useSimulationWebSocketStore();
     store.connect(); sockets[0].open();
-    store.registerResponseHandler('ack', handler);
-    sockets[0].message({ command: 'ack', result: true });
-    sockets[0].message({ command: 'ack', result: true });
+    store.registerResponseHandler('simulation_started', handler);
+    sockets[0].message({ command: 'simulation_started', result: true });
+    sockets[0].message({ command: 'simulation_started', result: true });
     expect(handler).toHaveBeenCalledOnce();
   });
   it('reports malformed JSON only once per connection', () => {
@@ -110,5 +110,26 @@ describe('simulation WebSocket', () => {
     store.connect(); sockets[0].open(); sockets[0].close();
     store.connect();
     expect(sockets).toHaveLength(2);
+  });
+});
+
+
+describe('Score configuration WebSocket errors', () => {
+  it('reports score validation errors and cancels pending start', () => {
+    const cancel = vi.fn();
+    const store = useSimulationWebSocketStore();
+    store.connect(vi.fn(), vi.fn(), cancel); sockets[0].open();
+    const message = 'Invalid score settings: use weights from 0 to 20 with at least one positive weight.';
+    sockets[0].message({ command: 'error', result: { type: 'validation_error', request: 'start', message } });
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(toast.error).toHaveBeenCalledWith(message);
+  });
+  it('cancels pending start when the socket closes unexpectedly', () => {
+    const cancel = vi.fn();
+    const store = useSimulationWebSocketStore();
+    store.connect(vi.fn(), vi.fn(), cancel); sockets[0].open();
+    sockets[0].close();
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(store.isConnected).toBe(false);
   });
 });

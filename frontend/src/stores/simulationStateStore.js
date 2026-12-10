@@ -10,6 +10,7 @@ export const useSimulationStateStore = defineStore("simulationState", () => {
     const houseState = ref([]);
     const currentStep = ref(DEFAULT_STEPS);
     const isSimulating = ref(false);
+    const isStarting = ref(false);
     const hasSimulated = ref(false);
     const simulationStats = ref(DEFAULT_SIMULATION_STATS);
     const tripScores = ref(DEFAULT_TRIP_SCORES);
@@ -34,7 +35,7 @@ export const useSimulationStateStore = defineStore("simulationState", () => {
         maxPackages: car.maxPackages,
     })),
     () => {
-        resetSimulationState();
+        if (!isStarting.value) resetSimulationState();
     }, { deep: true });
 
     watch(() => wsStore.isConnected, (connected) => {
@@ -56,6 +57,7 @@ export const useSimulationStateStore = defineStore("simulationState", () => {
     }
 
     function resetSimulationState() {
+        isStarting.value = false;
         agentState.value = [];
         houseState.value = [];
         isSimulating.value = false;
@@ -68,17 +70,19 @@ export const useSimulationStateStore = defineStore("simulationState", () => {
     }
 
     function handleSimulationStarted() {
+        isStarting.value = false;
         isSimulating.value = true;
         hasSimulated.value = true;
     }
 
     function handleSimulationEnded() {
+        isStarting.value = false;
         isSimulating.value = false;
         isPaused.value = false;
     }
 
     function handleConnectionLost() {
-        if (!isSimulating.value) return;
+        if (!isSimulating.value && !isStarting.value) return;
 
         resetSimulationState();
         hasSimulated.value = false;
@@ -121,6 +125,7 @@ export const useSimulationStateStore = defineStore("simulationState", () => {
         houseState,
         currentStep,
         isSimulating,
+        isStarting,
         isPaused,
         hasSimulated,
         simulationStats,

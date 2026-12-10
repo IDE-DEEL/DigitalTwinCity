@@ -143,6 +143,7 @@ export const useSimulationParameterStore = defineStore("simulationParameters", (
             },
             housesOnRoutes: orderedHouseInstancesOnRoutes.value,
             mapRows: MAP_ROWS,
+            scoreConfig: { weights: { ...scoreWeights.value } },
         };
     });
 
