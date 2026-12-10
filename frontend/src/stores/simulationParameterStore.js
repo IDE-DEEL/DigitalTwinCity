@@ -7,6 +7,8 @@ import { getHousesWithRoutesByScenarioKey, buildOrderedHouseInstancesOnRoutes } 
 import { useMapStore } from "./mapStore";
 import { SIMULATION_SPEED_OPTIONS, MAP_ROWS } from "../constants/constants";
 
+import { DEFAULT_SCORE_WEIGHTS, isValidScoreWeights } from "../constants/scoreConfig.js";
+
 export const useSimulationParameterStore = defineStore("simulationParameters", () => {
     // ---
     // State
@@ -15,6 +17,13 @@ export const useSimulationParameterStore = defineStore("simulationParameters", (
     const carTargetSpeed = ref(DEFAULT_CAR_SPEED);
     const scenario = ref(SCENARIO_OPTIONS[0]?.value ?? '');
     const simulationSpeed = ref(1);
+    const scoreWeights = ref({ ...DEFAULT_SCORE_WEIGHTS });
+
+    function setScoreWeights(weights) {
+        if (!isValidScoreWeights(weights)) return false;
+        scoreWeights.value = { ...weights };
+        return true;
+    }
 
     const mapStore = useMapStore();
     const mapData = computed(() => mapStore.mapData);
@@ -150,6 +159,9 @@ export const useSimulationParameterStore = defineStore("simulationParameters", (
         carTargetSpeed,
         scenario,
         simulationSpeed,
+
+        scoreWeights,
+        setScoreWeights,
 
         // Constants
         routeOptions: ROUTE_OPTIONS,

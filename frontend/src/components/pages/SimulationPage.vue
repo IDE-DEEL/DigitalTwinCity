@@ -6,7 +6,7 @@ import { useSimulationPageControls } from '../../composables/useSimulationPageCo
 import { useCarColors } from '../../composables/useCarColors.js';
 import { getLaneLayerForSimulation } from '../../logic/service/laneService.js';
 import { Slider, DropDown, RadioGroup, SimulationTable, WebSocketStatus, RoutePolyline, Car, BaseButton, BarChart, SimulationControls } from "../CustomComponents.js";
-import { ControlPanel, SimulationDisplay, StatisticsModal, HouseLabelsOverlay, VisualizePanel, SimulationRunStats, TripScore } from '../AreaComponents.js';
+import { ControlPanel, SimulationDisplay, StatisticsModal, HouseLabelsOverlay, VisualizePanel, SimulationRunStats, TripScore, ScoreConfigModal } from '../AreaComponents.js';
 import { devTileCoordinateOverlay, devLaneDebugOverlay, devHouseDetectionZonesOverlay, devRouteBuilder, devSensorDebugOverlay } from '../../development/DevtoolComponents.js';
 import '../../assets/MainContent.css';
 
@@ -34,6 +34,13 @@ const {
     exportDataAsCSV,
 } = useSimulationPageControls({ paramStore, stateStore, wsStore });
 const { getColorForCarAndRoute } = useCarColors();
+const isScoreConfigOpen = ref(false);
+const scoreConfigLocked = computed(() => stateStore.isSimulating || stateStore.isPaused || demoEnabled.value);
+function saveScoreWeights(weights) {
+    if (!scoreConfigLocked.value && paramStore.setScoreWeights(weights)) {
+        isScoreConfigOpen.value = false;
+    }
+}
 const MAX_PACKAGES = 25;
 const MIN_PACKAGES = 1;
 const lanes = computed(() => getLaneLayerForSimulation());
@@ -234,6 +241,9 @@ const toggleSensorDebug = () => {
             </template>
 
             <template #statistics-button>
+                <BaseButton variant="statistics" @click="isScoreConfigOpen = true">
+                    Score settings
+                </BaseButton>
                 <!-- <div class="stats-button-container"> -->
                     <BaseButton @click="handleStatsOpen" variant="statistics"> {{ langStore.getLabel('generalStats.title') }} </BaseButton>
                 <!-- </div> -->
@@ -262,6 +272,14 @@ const toggleSensorDebug = () => {
                 </BaseButton>
             </template>
         </ControlPanel>
+
+        <ScoreConfigModal
+            v-if="isScoreConfigOpen"
+            :weights="paramStore.scoreWeights"
+            :locked="scoreConfigLocked"
+            @save="saveScoreWeights"
+            @close="isScoreConfigOpen = false"
+        />
 
         <!-- Stats Modal -->
         <StatisticsModal

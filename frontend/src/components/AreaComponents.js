@@ -8,3 +8,4 @@ export { default as TopBar } from "./layout/TopBar.vue";
 export { default as VisualizePanel } from "./advanced/VisualizePanel.vue";
 export { default as SimulationRunStats } from "./advanced/SimulationRunStats.vue";
 export { default as TripScore } from "./advanced/TripScore.vue";
+export { default as ScoreConfigModal } from "./advanced/ScoreConfigModal.vue";

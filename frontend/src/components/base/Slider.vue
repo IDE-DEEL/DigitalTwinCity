@@ -26,6 +26,7 @@ defineProps({
         <span class="dot dot-left"></span>
         
         <input 
+          :aria-label="name"
           type="range" 
           :min="min" 
           :max="max"
