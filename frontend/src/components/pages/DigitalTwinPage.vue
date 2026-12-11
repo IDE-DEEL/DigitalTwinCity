@@ -65,14 +65,30 @@ const { handleTimerStart, handleTimerStop, handleTimerReset } = useDigitalTwinPa
       
       <template #svg-overlays>
         <!-- Routes -->
-        <svg class="absolute inset-0 pointer-events-none"
-        width=${MAP_DIMENSION} height=${MAP_DIMENSION}
-        v-for="car in store.table_data.filter(c => (c.visueel && c.status))">
-            <path
-                :d="generatePath(car.auto_id, car.route)"
-                fill="none"
-                :stroke="car.color"
-                stroke-width="2" />
+        <svg
+          v-for="car in store.table_data.filter(c => c.visueel && c.status)"
+          :key="car.auto_id"
+          class="absolute inset-0 pointer-events-none"
+          width="100%"
+          height="100%"
+        >
+          <path
+            :d="generatePath(car.auto_id, car.route)"
+            fill="none"
+            :stroke="car.color"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            stroke-dasharray="10 7"
+          >
+            <animate
+              attributeName="stroke-dashoffset"
+              from="0"
+              to="-17"
+              dur="1.8s"
+              repeatCount="indefinite"
+            />
+          </path>
         </svg>
 
         <!-- House labels for packages -->

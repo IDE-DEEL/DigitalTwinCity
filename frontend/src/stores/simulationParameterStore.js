@@ -7,7 +7,7 @@ import { getHousesWithRoutesByScenarioKey, buildOrderedHouseInstancesOnRoutes } 
 import { useMapStore } from "./mapStore";
 import { SIMULATION_SPEED_OPTIONS, MAP_ROWS } from "../constants/constants";
 
-import { DEFAULT_SCORE_WEIGHTS, isValidScoreWeights } from "../constants/scoreConfig.js";
+import { DEFAULT_SCORE_WEIGHTS, isValidScoreWeights, DEFAULT_SCORE_ADVANCED, isValidScoreAdvanced } from "../constants/scoreConfig.js";
 
 export const useSimulationParameterStore = defineStore("simulationParameters", () => {
     // ---
@@ -18,6 +18,15 @@ export const useSimulationParameterStore = defineStore("simulationParameters", (
     const scenario = ref(SCENARIO_OPTIONS[0]?.value ?? '');
     const simulationSpeed = ref(1);
     const scoreWeights = ref({ ...DEFAULT_SCORE_WEIGHTS });
+
+    const scoreAdvanced = ref({ ...DEFAULT_SCORE_ADVANCED });
+
+    function setScoreConfig(weights, advanced) {
+        if (!isValidScoreWeights(weights) || !isValidScoreAdvanced(advanced)) return false;
+        scoreWeights.value = { ...weights };
+        scoreAdvanced.value = { ...advanced };
+        return true;
+    }
 
     function setScoreWeights(weights) {
         if (!isValidScoreWeights(weights)) return false;
@@ -143,7 +152,7 @@ export const useSimulationParameterStore = defineStore("simulationParameters", (
             },
             housesOnRoutes: orderedHouseInstancesOnRoutes.value,
             mapRows: MAP_ROWS,
-            scoreConfig: { weights: { ...scoreWeights.value } },
+            scoreConfig: { weights: { ...scoreWeights.value }, advanced: { ...scoreAdvanced.value } },
         };
     });
 
@@ -163,6 +172,8 @@ export const useSimulationParameterStore = defineStore("simulationParameters", (
 
         scoreWeights,
         setScoreWeights,
+        scoreAdvanced,
+        setScoreConfig,
 
         // Constants
         routeOptions: ROUTE_OPTIONS,

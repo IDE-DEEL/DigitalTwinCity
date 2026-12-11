@@ -48,10 +48,42 @@ De volledige backendtestsuite is succesvol uitgevoerd:
 
 De exacte testcoverage is niet gemeten.
 
-## Toekomstige uitbreidingen
+## Score-instellingen (ME-05 en ME-06)
 
-De aangepaste structuur vormt de basis voor ME-04, waarin wordt onderzocht hoe gebruikers zelf de scoreconfiguratie kunnen aanpassen.
+Open Score settings op de Simulation-pagina. Pas de zes categoriewegingen aan (0–20, minimaal één positief). De totaalscore is de som van de gewogen categoriescores gedeeld door de som van de gewichten. De standaardgewichten zijn respectievelijk 2, 10, 1, 15, 3 en 2 in de hierboven genoemde categorievolgorde.
 
-Hierbij wordt gekeken naar configureerbare gewichten, strafpunten, rekenfactoren en grenswaarden, inclusief de validatie van gebruikersinvoer.
+Open Advanced settings voor de interne rekenfactoren. Sla de instellingen op vóór het starten; tijdens starten, draaien en pauzeren zijn ze vergrendeld. Reset defaults herstelt beide groepen. Annuleren bewaart de eerdere instellingen.
 
-Dynamische PID-statistieken en het verwerken van actuele voertuiggegevens vanuit de fysieke Digital Twin vallen buiten de scope van ME-03.
+| API-veld | Standaard | Geldig bereik / betekenis |
+|---|---:|---|
+| co2EmissionDivisor | 3 | > 0; hogere waarde vermindert CO₂-aftrek |
+| profitWeight | 0,6 | 0–1; gewicht winst |
+| budgetWeight | 0,4 | 0–1; gewicht budget |
+| wrongWayPenalty | 30 | 0–100 punten; rijstrookverlating als proxy |
+| idleTimeReferenceSec | 120 | > 0 seconden; referentie voor stilstand |
+| maxIdleTimePenalty | 20 | 0–100 punten |
+| speedWearFactor | 0,6 | ≥ 0; snelheidsgerelateerde slijtage |
+| speedWeight | 0,5 | 0–1; gewicht snelheid |
+| pidWearWeight | 0,5 | 0–1; gewicht PID-slijtage |
+
+Beide interne gewichtparen moeten samen 1 zijn (tolerantie 1e-9). Alle waarden moeten eindige getallen zijn. Onbekende velden, strings, booleans en null zijn ongeldig. Een meegestuurde groep moet compleet zijn; een ontbrekende groep krijgt standaardwaarden.
+
+### Technische gegevensstroom
+
+`ScoreConfigModal.vue` → `simulationParameterStore.js` → WebSocket start → `SimulationStartPayload` / `ScoreConfigPayload` → `SimulationService` → `simulation_scoring.py` → `scoreCalculator.py`.
+
+Voorbeeld van het onderdeel `scoreConfig` in de startparameters:
+
+```json
+{"weights":{"environment":2,"economic":10,"social":1,"energy":15,"safety":3,"maintenance":2},"advanced":{"co2EmissionDivisor":3,"profitWeight":0.6,"budgetWeight":0.4,"wrongWayPenalty":30,"idleTimeReferenceSec":120,"maxIdleTimePenalty":20,"speedWearFactor":0.6,"speedWeight":0.5,"pidWearWeight":0.5}}
+```
+
+De backend valideert vóór het starten en maakt een immutable `ScoreAdvancedConfig` per run. De standaardwaarden staan in `constants.py` en `config.py`; de frontend heeft overeenkomstige standaardwaarden in `scoreConfig.js`. Ongeldige instellingen leveren een WebSocket-fout met type `validation_error` en request `start` op. Een nieuw geldig startverzoek kan een bestaande run vervangen; de frontend blokkeert dit tijdens een actieve run.
+
+### Beperkingen
+
+CO₂ en PID-invoer zijn momenteel statische waarden. De onderhoudsweging beïnvloedt wel de verhouding tussen snelheid en de vaste PID-deelscore. Routestraffen, PID-crashfactoren en spitsstraf zijn niet beschikbaar in de UI. De configuratie wordt niet permanent opgeslagen en verandert de fysieke Digital Twin niet. Een configuratiesnapshot in resultaten en export valt onder ME-07.
+
+### Verificatie ME-06
+
+Voer vanuit de repositoryroot `python -m pytest backend/tests -v` uit. Voer vanuit `frontend` ook `npm run test -- --run` en `npm run build` uit. Het bestand `test_advanced_score_integration.py` controleert de WebSocket-commandoketen met een testmodel, configuratie-isolatie en overeenkomstige standaardwaarden. De echte simulatiebeweging en visuele werking vereisen daarnaast handmatige verificatie. De laatst gemelde backendstand vóór deze aanvullende tests was 131 tests en 116 subtests geslaagd. De nieuwe integratietests moeten nog lokaal worden uitgevoerd.
