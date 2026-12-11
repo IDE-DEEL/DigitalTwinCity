@@ -36,8 +36,8 @@ const {
 const { getColorForCarAndRoute } = useCarColors();
 const isScoreConfigOpen = ref(false);
 const scoreConfigLocked = computed(() => stateStore.isStarting || stateStore.isSimulating || stateStore.isPaused || demoEnabled.value);
-function saveScoreWeights(weights) {
-    if (!scoreConfigLocked.value && paramStore.setScoreWeights(weights)) {
+function saveScoreWeights(weights, advanced) {
+    if (!scoreConfigLocked.value && paramStore.setScoreConfig(weights, advanced)) {
         isScoreConfigOpen.value = false;
     }
 }
@@ -277,6 +277,7 @@ const toggleSensorDebug = () => {
         <ScoreConfigModal
             v-if="isScoreConfigOpen"
             :weights="paramStore.scoreWeights"
+            :advanced="paramStore.scoreAdvanced"
             :locked="scoreConfigLocked"
             @save="saveScoreWeights"
             @close="isScoreConfigOpen = false"
