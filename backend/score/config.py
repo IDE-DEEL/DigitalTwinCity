@@ -30,7 +30,7 @@ Usage:
     print(result["total"])
 """
 
-from backend.score.models import TripData, Weights
+from backend.score.models import ScoreAdvancedConfig, TripData, Weights
 
 
 # ---------------------------------------------
@@ -138,3 +138,7 @@ WEIGHTS = Weights(
     # This is a penalty setting, not a category weight.
     rush_penalty=0.0,
 )
+
+
+# Default calculation parameters for simulation scoring.
+ADVANCED_CONFIG = ScoreAdvancedConfig()

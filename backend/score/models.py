@@ -1,6 +1,8 @@
 
 from dataclasses import dataclass
 
+from backend.score import constants
+
 
 @dataclass
 class TripData:
@@ -45,3 +47,25 @@ class Weights:
     maintenance: float
 
     rush_penalty: float
+
+
+@dataclass(frozen=True)
+class ScoreAdvancedConfig:
+    """Immutable calculation parameters for one scoring run."""
+
+    co2_emission_divisor: float = constants.CO2_EMISSION_DIVISOR
+    profit_weight: float = constants.PROFIT_WEIGHT
+    budget_weight: float = constants.BUDGET_WEIGHT
+    wrong_way_penalty: float = constants.WRONG_WAY_PENALTY
+    idle_time_reference_sec: float = constants.IDLE_TIME_REFERENCE_SEC
+    max_idle_time_penalty: float = constants.MAX_IDLE_TIME_PENALTY
+    speed_wear_factor: float = constants.SPEED_WEAR_FACTOR
+    speed_weight: float = constants.SPEED_WEIGHT
+    pid_wear_weight: float = constants.PID_WEAR_WEIGHT
+    pid_crash_factor: float = constants.PID_CRASH_FACTOR
+    max_pid_crash_penalty: float = constants.MAX_PID_CRASH_PENALTY
+    route_reference_km: float = constants.ROUTE_REFERENCE_KM
+    environment_max_route_penalty: float = constants.ENVIRONMENT_MAX_ROUTE_PENALTY
+    economic_max_route_penalty: float = constants.ECONOMIC_MAX_ROUTE_PENALTY
+    energy_max_route_penalty: float = constants.ENERGY_MAX_ROUTE_PENALTY
+    maintenance_max_route_penalty: float = constants.MAINTENANCE_MAX_ROUTE_PENALTY
