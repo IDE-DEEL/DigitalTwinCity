@@ -1,7 +1,7 @@
 import logging
 from dataclasses import replace
 
-from backend.score.config import WEIGHTS
+from backend.score.config import WEIGHTS, ADVANCED_CONFIG
 from backend.digital_sim.controller.v1.score_config_validator import ScoreConfigPayload
 
 from backend.core.error_logging import log_unexpected_error
@@ -32,6 +32,7 @@ class SimulationService:
         self.is_running = False
         self.is_paused = False
         self._score_weights = replace(WEIGHTS)
+        self._score_advanced = replace(ADVANCED_CONFIG)
     
     def start_simulation(self, parameters: dict):
         """
@@ -45,6 +46,7 @@ class SimulationService:
             parameters.get("scoreConfig", {})
         )
         score_weights = replace(WEIGHTS, **score_config.weights.model_dump())
+        score_advanced = score_config.advanced.to_domain()
 
         # Clean up any existing model before starting a new simulation
         if self.model is not None:
@@ -90,6 +92,7 @@ class SimulationService:
             demo_routes=demo_routes,
         )
         self._score_weights = score_weights
+        self._score_advanced = score_advanced
         self.is_paused = False
         self.is_running = True
 
@@ -150,6 +153,7 @@ class SimulationService:
         trip_scores = calculate_simulation_scores(
             self.model,
             self._score_weights,
+            advanced_config=self._score_advanced,
         )
 
         return {

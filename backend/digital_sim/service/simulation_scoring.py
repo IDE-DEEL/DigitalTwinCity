@@ -1,14 +1,16 @@
 
 from dataclasses import replace
 
-from backend.score.models import TripData, Weights
+from backend.score.models import TripData, Weights, ScoreAdvancedConfig
 from backend.score.scoreCalculator import calculate_score
-from backend.score.config import WEIGHTS, TRIP
+from backend.score.config import WEIGHTS, TRIP, ADVANCED_CONFIG
 
 
 def calculate_simulation_scores(
     model,
     weights: Weights | None = None,
+    *,
+    advanced_config: ScoreAdvancedConfig = ADVANCED_CONFIG,
 ) -> dict | None:
     """
     Calculate one aggregated score for the entire simulation run,
@@ -85,4 +87,4 @@ def calculate_simulation_scores(
     if weights is None:
         weights = replace(WEIGHTS)
 
-    return calculate_score(trip, weights)
+    return calculate_score(trip, weights, advanced_config=advanced_config)
