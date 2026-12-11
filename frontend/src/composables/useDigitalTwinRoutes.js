@@ -89,50 +89,45 @@ const generatePath = ((car_id, route_name) => {
   if (positions.length === 0) return ''
   if (positions.length === 1) return `M ${positions[0].x.toFixed(2)} ${positions[0].y.toFixed(2)}`
 
-  let path = `M ${positions[0].x.toFixed(2)} ${positions[0].y.toFixed(2)}`
-  const k = 0.2; 
+  // Remove consecutive duplicate points before calculating corner tangents.
+  positions = positions.filter((point, index) => index === 0 ||
+    point.x !== positions[index - 1].x || point.y !== positions[index - 1].y)
 
-  for (let i = 0; i < positions.length - 1; i++) {
-    const p1 = positions[i];
-    const p2 = positions[i + 1];
+  const format = point => `${point.x.toFixed(2)} ${point.y.toFixed(2)}`
+  let path = `M ${format(positions[0])}`
+  const cornerFraction = 0.25
 
-    // Controleer of de punten exact verticaal of horizontaal op één lijn liggen
-    // We gebruiken een kleine marge (0.5 pixel) voor het geval dat er afrondingsverschillen zijn
-    const isStraightHorizontal = Math.abs(p1.y - p2.y) < 0.5;
-    const isStraightVertical = Math.abs(p1.x - p2.x) < 0.5;
+  for (let i = 1; i < positions.length - 1; i++) {
+    const previous = positions[i - 1]
+    const point = positions[i]
+    const next = positions[i + 1]
+    const incoming = { x: point.x - previous.x, y: point.y - previous.y }
+    const outgoing = { x: next.x - point.x, y: next.y - point.y }
+    const inLength = Math.hypot(incoming.x, incoming.y)
+    const outLength = Math.hypot(outgoing.x, outgoing.y)
+    const cross = (incoming.x * outgoing.y - incoming.y * outgoing.x) / (inLength * outLength)
 
-    if (isStraightHorizontal || isStraightVertical) {
-      // Als het een recht stuk is, dwingen we een KAARSRECHTE lijn af!
-      path += ` L ${p2.x.toFixed(2)} ${p2.y.toFixed(2)}`;
-    } else {
-      // Alleen als de lijn écht de hoek om moet, berekenen we een vloeiende bocht
-      let cp1x, cp1y, cp2x, cp2y;
-
-      // Stuurpunt 1
-      if (i === 0) {
-        cp1x = p1.x + (p2.x - p1.x) * k;
-        cp1y = p1.y + (p2.y - p1.y) * k;
-      } else {
-        const p0 = positions[i - 1];
-        cp1x = p1.x + (p2.x - p0.x) * k;
-        cp1y = p1.y + (p2.y - p0.y) * k;
-      }
-
-      // Stuurpunt 2
-      if (i === positions.length - 2) {
-        cp2x = p2.x - (p2.x - p1.x) * k;
-        cp2y = p2.y - (p2.y - p1.y) * k;
-      } else {
-        const p3 = positions[i + 2];
-        cp2x = p2.x - (p3.x - p1.x) * k;
-        cp2y = p2.y - (p3.y - p1.y) * k;
-      }
-
-      path += ` C ${cp1x.toFixed(2)} ${cp1y.toFixed(2)}, ${cp2x.toFixed(2)} ${cp2y.toFixed(2)}, ${p2.x.toFixed(2)} ${p2.y.toFixed(2)}`;
+    // Keep straight sections and reversals unchanged.
+    if (Math.abs(cross) < 0.001) {
+      path += ` L ${format(point)}`
+      continue
     }
+
+    // Limit rounding to a quarter of the shorter adjacent segment.
+    const distance = Math.min(inLength, outLength) * cornerFraction
+    const entry = {
+      x: point.x - incoming.x / inLength * distance,
+      y: point.y - incoming.y / inLength * distance
+    }
+    const exit = {
+      x: point.x + outgoing.x / outLength * distance,
+      y: point.y + outgoing.y / outLength * distance
+    }
+    path += ` L ${format(entry)} Q ${format(point)} ${format(exit)}`
   }
 
-  return path + "Z";
+  if (positions.length > 1) path += ` L ${format(positions[positions.length - 1])}`
+  return positions.length > 1 ? path + 'Z' : path;
 })
 
 

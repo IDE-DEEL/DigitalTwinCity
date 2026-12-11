@@ -32,22 +32,23 @@ describe('Digital Twin routes', () => {
     expect(api.generatePath('auto_A', 'inactive')).toBe('');
     expect(api.generatePath('unknown', 'missing')).toBe('');
   });
-  it('draws straight sections with scaled coordinates', () => {
+  it('rounds corners with bounded tangent transitions and scaled coordinates', () => {
     const path = useDigitalTwinRoutes(fixture()).generatePath('auto_A', 'route_1');
-    expect(path).toContain('M 0.00 0.00');
-    expect(path).toContain('L 20.00 0.00');
-    expect(path).toContain('L 20.00 30.00');
-    expect(path).toContain('L 40.00 30.00');
-    expect(path).not.toContain('C ');
-    expect(path.endsWith('Z')).toBe(true);
+    expect(path).toBe('M 0.00 0.00 L 15.00 0.00 Q 20.00 0.00 20.00 5.00 L 20.00 25.00 Q 20.00 30.00 25.00 30.00 L 40.00 30.00Z');
   });
-  it('draws a smooth curve for a diagonal segment', () => {
+  it('keeps collinear sections straight', () => {
     const store = fixture();
-    store.tag_positions[2].tag_pos.x = 15;
+    store.tag_positions.forEach((tag, index) => { tag.tag_pos = { x: index * 10, y: 0 }; });
+    expect(useDigitalTwinRoutes(store).generatePath('auto_A', 'route_1'))
+      .toBe('M 0.00 0.00 L 20.00 0.00 L 40.00 0.00 L 60.00 0.00Z');
+  });
+  it('handles duplicate adjacent positions without invalid coordinates', () => {
+    const store = fixture();
+    store.tag_positions[1].tag_pos = { x: 0, y: 0 };
     const path = useDigitalTwinRoutes(store).generatePath('auto_A', 'route_1');
-    expect(path).toContain('C ');
-    expect(path).toContain('30.00 30.00');
-    expect(path.endsWith('Z')).toBe(true);
+    expect(path).not.toMatch(/NaN|Infinity/);
+    expect(path).toContain('Q ');
+    expect(path.endsWith('40.00 30.00Z')).toBe(true);
   });
   it('handles a route containing only one known position', () => {
     const store = fixture(); store.routes = [{ route: 'single', tags: ['a'] }]; store.car_depot_routes = [];
