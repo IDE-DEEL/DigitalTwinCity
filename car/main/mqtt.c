@@ -1,6 +1,11 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
+#include <stdatomic.h>
+
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "config.h"
 
 #include "esp_log.h"
 #include "mqtt_client.h"
@@ -17,6 +22,8 @@ static const char *TAG = "mqtt";
 /* -------------------------------------------------------------------------- */
 
 static esp_mqtt_client_handle_t mqtt_client;
+static atomic_bool mqtt_connected = false;
+static atomic_bool heartbeat_due = false;
 
 /* -------------------------------------------------------------------------- */
 /* State                                                                   */
@@ -121,6 +128,18 @@ static void mqtt_pub(const char *topic, const char *payload)
     if (!mqtt_client) return;
 
     esp_mqtt_client_publish(mqtt_client, topic, payload, 0, 1, 0);
+}
+
+/* Publish a non-retained heartbeat independently of telemetry changes. */
+static void publish_heartbeat(void)
+{
+    char topic[128];
+    snprintf(topic, sizeof(topic), "%sdata/heartbeat", topic_base);
+
+    if (esp_mqtt_client_publish(mqtt_client, topic, "true", 0, 0, 0) < 0)
+    {
+        ESP_LOGW(TAG, "Heartbeat publish failed");
+    }
 }
 
 /* -------------------------------------------------------------------------- */
@@ -245,16 +264,18 @@ static void mqtt_event_handler(void *arg,
     {
         ESP_LOGI(TAG, "connected");
 
-        snprintf(topic_base, sizeof(topic_base),
-                 "car/%s/",
-                 CONFIG_CAR_NAME);
-
         char topic[128];
         snprintf(topic, sizeof(topic), "%scmd/#", topic_base);
 
         esp_mqtt_client_subscribe(mqtt_client, topic, 1);
+        atomic_store(&heartbeat_due, true);
+        atomic_store(&mqtt_connected, true);
         break;
     }
+
+    case MQTT_EVENT_DISCONNECTED:
+        atomic_store(&mqtt_connected, false);
+        break;
 
     case MQTT_EVENT_DATA:
     {
@@ -282,6 +303,8 @@ static void mqtt_event_handler(void *arg,
 
 void mqtt_app_start(void)
 {
+    snprintf(topic_base, sizeof(topic_base), "car/%s/", CONFIG_CAR_NAME);
+
     esp_mqtt_client_config_t cfg = {
         .broker.address.uri = CONFIG_MQTT_ADDRESS,
         .credentials = {
@@ -313,8 +336,21 @@ void mqtt_app_start(void)
 
 void mqtt_task(void *arg)
 {
+    TickType_t last_heartbeat = 0;
+
     while (1)
     {
+        if (atomic_load(&mqtt_connected))
+        {
+            TickType_t now = xTaskGetTickCount();
+            if (atomic_exchange(&heartbeat_due, false) ||
+                (TickType_t)(now - last_heartbeat) >= pdMS_TO_TICKS(MQTT_HEARTBEAT_INTERVAL_MS))
+            {
+                publish_heartbeat();
+                last_heartbeat = xTaskGetTickCount();
+            }
+        }
+
         publish_dirty();
         vTaskDelay(pdMS_TO_TICKS(20));
     }

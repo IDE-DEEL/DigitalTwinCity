@@ -189,6 +189,7 @@
  * ═══════════════════════════════════════════════════════════════════════ */
 #define LINE_TRACKER_LOOP_MS        20          /* 50 Hz control loop      */
 #define RFID_SCANNER_POLL_MS        50         /* RFID polling period     */
+#define MQTT_HEARTBEAT_INTERVAL_MS  2000       /* MQTT heartbeat interval */
 #define DIAG_PRINT_INTERVAL_US      2000000     /* diagnostics every 2 s   */
 
 /* ═══════════════════════════════════════════════════════════════════════
