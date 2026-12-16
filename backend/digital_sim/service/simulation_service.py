@@ -2,7 +2,11 @@ import logging
 from dataclasses import replace
 
 from backend.score.config import WEIGHTS, ADVANCED_CONFIG
-from backend.digital_sim.controller.v1.score_config_validator import ScoreConfigPayload
+from backend.digital_sim.controller.v1.score_config_validator import (
+    ADVANCED_FIELDS,
+    ScoreConfigPayload,
+    ScoreWeightsPayload,
+)
 
 from backend.core.error_logging import log_unexpected_error
 
@@ -98,7 +102,8 @@ class SimulationService:
 
         return {
             "status": "simulation_started",
-            **self.model.get_simulation_state()
+            **self.model.get_simulation_state(),
+            "score_config": self.get_used_score_config(),
         }
 
     
@@ -156,9 +161,42 @@ class SimulationService:
             advanced_config=self._score_advanced,
         )
 
-        return {
+        result = {
             "simulation_stats": simulation_stats,
             "trip_scores": trip_scores,
+        }
+        if self.model is not None:
+            result["score_config"] = self.get_used_score_config()
+        return result
+
+    def get_used_score_config(self) -> dict | None:
+        """Serialize the effective configuration of the current or stopped run."""
+        if self.model is None:
+            return None
+
+        # Read the same per-run objects used by calculate_simulation_scores.
+        # Return fresh dictionaries so consumers cannot change the run settings.
+        advanced = self._score_advanced
+        return {
+            "weights": {
+                name: getattr(self._score_weights, name)
+                for name in ScoreWeightsPayload.model_fields
+            },
+            "advanced": {
+                api: getattr(advanced, domain)
+                for api, domain in ADVANCED_FIELDS.items()
+            },
+            # These settings are not editable in the simulation dashboard.
+            "fixed": {
+                "rushPenalty": self._score_weights.rush_penalty,
+                "pidCrashFactor": advanced.pid_crash_factor,
+                "maxPidCrashPenalty": advanced.max_pid_crash_penalty,
+                "routeReferenceKm": advanced.route_reference_km,
+                "environmentMaxRoutePenalty": advanced.environment_max_route_penalty,
+                "economicMaxRoutePenalty": advanced.economic_max_route_penalty,
+                "energyMaxRoutePenalty": advanced.energy_max_route_penalty,
+                "maintenanceMaxRoutePenalty": advanced.maintenance_max_route_penalty,
+            },
         }
 
     def export_data_as_csv(self):
