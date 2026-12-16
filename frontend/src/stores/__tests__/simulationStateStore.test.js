@@ -114,3 +114,61 @@ describe('simulation state regression tests', () => {
     expect(store.isPaused).toBe(false);
   });
 });
+
+describe('used score configuration', () => {
+  const makeConfig = () => ({
+    weights: { environment: 2, economic: 10, social: 1, energy: 15, safety: 3, maintenance: 2 },
+    advanced: { co2EmissionDivisor: 3, profitWeight: 0.6, budgetWeight: 0.4,
+      wrongWayPenalty: 30, idleTimeReferenceSec: 120, maxIdleTimePenalty: 20,
+      speedWearFactor: 0.6, speedWeight: 0.5, pidWearWeight: 0.5 },
+    fixed: { rushPenalty: 0 },
+  });
+
+  it('stores the backend configuration independently of the payload and next-run settings', async () => {
+    const store = useSimulationStateStore();
+    const parameters = useSimulationParameterStore();
+    const config = makeConfig();
+    config.weights.environment = 9;
+    store.updateSimulationState({ score_config: config });
+    config.weights.environment = 5;
+    config.advanced.wrongWayPenalty = 2;
+    config.fixed.rushPenalty = 10;
+    parameters.setScoreConfig({ ...makeConfig().weights, environment: 20 }, makeConfig().advanced);
+    await nextTick();
+    expect(store.usedScoreConfig.weights.environment).toBe(9);
+    expect(store.usedScoreConfig.advanced.wrongWayPenalty).toBe(30);
+    expect(store.usedScoreConfig.fixed.rushPenalty).toBe(0);
+  });
+
+  it('keeps the snapshot across pause, partial updates and stopping', () => {
+    const store = useSimulationStateStore();
+    const config = makeConfig();
+    store.handleSimulationStarted();
+    store.updateSimulationState({ score_config: config });
+    store.isPaused = true;
+    store.updateSimulationState({ step: 4 });
+    store.handleSimulationEnded();
+    expect(store.usedScoreConfig).toEqual(config);
+  });
+
+  it('clears the previous snapshot on reset and accepts the next run configuration', () => {
+    const store = useSimulationStateStore();
+    store.updateSimulationState({ score_config: makeConfig() });
+    store.resetSimulationState();
+    expect(store.usedScoreConfig).toBeNull();
+    store.updateSimulationState({ step: 0 });
+    expect(store.usedScoreConfig).toBeNull();
+    const config = makeConfig();
+    config.weights.safety = 20;
+    store.updateSimulationState({ score_config: config });
+    expect(store.usedScoreConfig).toEqual(config);
+  });
+
+  it('does not make up default settings when the backend provides none', () => {
+    const store = useSimulationStateStore();
+    store.updateSimulationState({ trip_scores: { total: 40 } });
+    expect(store.usedScoreConfig).toBeNull();
+    store.updateSimulationState({ score_config: null });
+    expect(store.usedScoreConfig).toBeNull();
+  });
+});
