@@ -150,3 +150,25 @@ describe('Score configuration start lifecycle', () => {
     expect(deps.ws.disconnect).not.toHaveBeenCalled();
   });
 });
+
+describe('CSV export across simulation runs', () => {
+  it('rejects a response that arrives after the run was reset', async () => {
+    deps.state.csvRunVersion = 10;
+    const promise = useDigitalSimulation().exportDataAsCSV();
+    const handler = deps.ws.registerResponseHandler.mock.calls.find(([key]) => key === 'export_data')[1];
+    deps.state.csvRunVersion = 11;
+    handler({ status: 'success', data: 'old-run-csv' });
+    await expect(promise).rejects.toThrow('Simulation changed during CSV export');
+    expect(deps.state.cachedCsvData).toBeNull();
+  });
+
+  it('does not cache a response under a newer step', async () => {
+    deps.state.csvRunVersion = 12;
+    const promise = useDigitalSimulation().exportDataAsCSV();
+    const handler = deps.ws.registerResponseHandler.mock.calls.find(([key]) => key === 'export_data')[1];
+    deps.state.currentStep = 2;
+    handler({ status: 'success', data: 'csv' });
+    expect(await promise).toBe('csv');
+    expect(deps.state.cachedCsvData).toBeNull();
+  });
+});

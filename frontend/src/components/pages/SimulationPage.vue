@@ -290,7 +290,7 @@ const toggleSensorDebug = () => {
             @close="isStatsModalOpen = false"
         >
             <template #concerns-statistics>
-                <TripScore :scores="stateStore.tripScores" :disabled="!stateStore.hasSimulated"/>
+                <TripScore :scores="stateStore.tripScores" :score-config="stateStore.usedScoreConfig" :disabled="!stateStore.hasSimulated"/>
                 <UsedScoreConfig :config="stateStore.usedScoreConfig" />
             </template>
             <template #run-statistics>

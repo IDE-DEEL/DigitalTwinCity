@@ -19,6 +19,7 @@ export const useSimulationStateStore = defineStore("simulationState", () => {
 
     const cachedCsvData = ref(null);
     const cachedCsvStep = ref(null);
+    const csvRunVersion = ref(0);
 
     // ---
     // Watchers to reset simulation state when relevant dashboard parameters change after a previous simulation run
@@ -81,6 +82,7 @@ export const useSimulationStateStore = defineStore("simulationState", () => {
         usedScoreConfig.value = null;
         cachedCsvData.value = null;
         cachedCsvStep.value = null;
+        csvRunVersion.value += 1;
     }
 
     function handleSimulationStarted() {
@@ -145,6 +147,9 @@ export const useSimulationStateStore = defineStore("simulationState", () => {
         simulationStats,
         tripScores,
         usedScoreConfig,
+        cachedCsvData,
+        cachedCsvStep,
+        csvRunVersion,
 
         // Getters
         housesWithLivePackageData,

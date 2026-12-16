@@ -166,6 +166,10 @@ export function useDigitalSimulation(onSimulationEndedCallback) {
             return Promise.resolve(stateStore.cachedCsvData);
         }
 
+        // An in-flight export must not be cached for a different simulation run.
+        const requestedRun = stateStore.csvRunVersion;
+        const requestedStep = stateStore.currentStep;
+
         // If not cached, request the CSV data from the backend and cache it for future requests
         return new Promise((resolve, reject) => {
 
@@ -178,8 +182,14 @@ export function useDigitalSimulation(onSimulationEndedCallback) {
                 clearTimeout(timeoutId);
 
                 if (response.status === "success") {
-                    stateStore.cachedCsvData = response.data;
-                    stateStore.cachedCsvStep = stateStore.currentStep;
+                    if (stateStore.csvRunVersion !== requestedRun) {
+                        reject(new Error("Simulation changed during CSV export. Export again."));
+                        return;
+                    }
+                    if (stateStore.currentStep === requestedStep) {
+                        stateStore.cachedCsvData = response.data;
+                        stateStore.cachedCsvStep = requestedStep;
+                    }
                     resolve(response.data);
                 } else {
                     console.warn("CSV export error:", response.message);

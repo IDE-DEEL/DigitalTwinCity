@@ -172,3 +172,16 @@ describe('used score configuration', () => {
     expect(store.usedScoreConfig).toBeNull();
   });
 });
+
+describe('CSV cache lifecycle', () => {
+  it('clears the public export cache and changes the run version on reset', () => {
+    const store = useSimulationStateStore();
+    const previousVersion = store.csvRunVersion;
+    store.cachedCsvData = 'old-run-csv';
+    store.cachedCsvStep = 12;
+    store.resetSimulationState();
+    expect(store.cachedCsvData).toBeNull();
+    expect(store.cachedCsvStep).toBeNull();
+    expect(store.csvRunVersion).toBe(previousVersion + 1);
+  });
+});

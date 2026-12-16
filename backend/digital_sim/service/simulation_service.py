@@ -209,6 +209,7 @@ class SimulationService:
             - Step, AgentID (from agent data)
             - Agent metrics: distance_travelled, time_driving_seconds, status, etc.
             - Model metrics: total_packages_in_scenario, total_packages_undelivered
+            - Effective score configuration, repeated for each collected agent row
         """
         if not self.model or not self.model.datacollector:
             return None
@@ -228,6 +229,16 @@ class SimulationService:
             for col in model_data.columns:
                 merged_data[col] = agent_data.index.get_level_values('Step').map(model_data[col])
             
+            # Add the effective score settings without changing existing metrics.
+            config = self.get_used_score_config()
+            for group, prefix in (
+                ("weights", "score_weight"),
+                ("advanced", "score_advanced"),
+                ("fixed", "score_fixed"),
+            ):
+                for name, value in config[group].items():
+                    merged_data[f"{prefix}_{name}"] = value
+
             # Convert to CSV string
             return merged_data.to_csv()
         except Exception as e:
