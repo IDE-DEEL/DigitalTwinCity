@@ -9,3 +9,4 @@ export { default as VisualizePanel } from "./advanced/VisualizePanel.vue";
 export { default as SimulationRunStats } from "./advanced/SimulationRunStats.vue";
 export { default as TripScore } from "./advanced/TripScore.vue";
 export { default as ScoreConfigModal } from "./advanced/ScoreConfigModal.vue";
+export { default as UsedScoreConfig } from "./advanced/UsedScoreConfig.vue";

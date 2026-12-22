@@ -102,9 +102,17 @@ export const useSimulationWebSocketStore = defineStore("simulationWebSocket", ()
                     case "simulation_update":
                     case "simulation_ended":
                     case "simulation_deadlocked":
-                        // I process the latest simulation state for all three events.
+                    case "simulation_stopped":
+                        // Process the final state before any completion callback.
                         if (!result || typeof result !== "object" || Array.isArray(result)) {
                             reportInvalidMessage();
+                            break;
+                        }
+                        // A stop without a model contains only the status.
+                        if (data.command === "simulation_stopped" &&
+                            !Object.hasOwn(result, "simulation_stats") &&
+                            !Object.hasOwn(result, "trip_scores") &&
+                            !Object.hasOwn(result, "score_config")) {
                             break;
                         }
                         try {
@@ -115,7 +123,8 @@ export const useSimulationWebSocketStore = defineStore("simulationWebSocket", ()
                             break;
                         }
 
-                        if (data.command !== "simulation_update") {
+                        // Manual stop is already handled by the simulation controls.
+                        if (data.command === "simulation_ended" || data.command === "simulation_deadlocked") {
                             onSimulationEnded?.();
                         }
 
@@ -127,9 +136,6 @@ export const useSimulationWebSocketStore = defineStore("simulationWebSocket", ()
                     case "simulation_started":
                     case "speed_updated":
                         break;
-                    case "simulation_stopped":
-                        break;
-
                     case "error":
                         if (result?.request === "start" || result?.type === "internal_error") {
                             onStartError?.();

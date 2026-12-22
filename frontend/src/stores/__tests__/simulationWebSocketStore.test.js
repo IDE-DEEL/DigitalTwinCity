@@ -133,3 +133,29 @@ describe('Score configuration WebSocket errors', () => {
     expect(store.isConnected).toBe(false);
   });
 });
+
+describe('final score configuration', () => {
+  it('forwards the manually stopped result without triggering automatic completion again', () => {
+    const updated = vi.fn();
+    const ended = vi.fn();
+    const store = useSimulationWebSocketStore();
+    store.connect(updated, ended); sockets[0].open();
+    const result = {
+      status: 'simulation_stopped',
+      trip_scores: { total: 42 },
+      score_config: { weights: { safety: 20 }, advanced: { wrongWayPenalty: 70 } },
+    };
+    sockets[0].message({ command: 'simulation_stopped', result });
+    expect(updated).toHaveBeenCalledOnce();
+    expect(updated).toHaveBeenCalledWith(result);
+    expect(ended).not.toHaveBeenCalled();
+  });
+
+  it('does not clear the previous result on a stop acknowledgement without statistics', () => {
+    const updated = vi.fn();
+    const store = useSimulationWebSocketStore();
+    store.connect(updated); sockets[0].open();
+    sockets[0].message({ command: 'simulation_stopped', result: { status: 'simulation_stopped' } });
+    expect(updated).not.toHaveBeenCalled();
+  });
+});

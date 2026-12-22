@@ -6,7 +6,7 @@ import { useSimulationPageControls } from '../../composables/useSimulationPageCo
 import { useCarColors } from '../../composables/useCarColors.js';
 import { getLaneLayerForSimulation } from '../../logic/service/laneService.js';
 import { Slider, DropDown, RadioGroup, SimulationTable, WebSocketStatus, RoutePolyline, Car, BaseButton, BarChart, SimulationControls } from "../CustomComponents.js";
-import { ControlPanel, SimulationDisplay, StatisticsModal, HouseLabelsOverlay, VisualizePanel, SimulationRunStats, TripScore, ScoreConfigModal } from '../AreaComponents.js';
+import { ControlPanel, SimulationDisplay, StatisticsModal, HouseLabelsOverlay, VisualizePanel, SimulationRunStats, TripScore, ScoreConfigModal, UsedScoreConfig } from '../AreaComponents.js';
 import { devTileCoordinateOverlay, devLaneDebugOverlay, devHouseDetectionZonesOverlay, devRouteBuilder, devSensorDebugOverlay } from '../../development/DevtoolComponents.js';
 import '../../assets/MainContent.css';
 
@@ -290,7 +290,8 @@ const toggleSensorDebug = () => {
             @close="isStatsModalOpen = false"
         >
             <template #concerns-statistics>
-                <TripScore :scores="stateStore.tripScores" :disabled="!stateStore.hasSimulated"/>
+                <TripScore :scores="stateStore.tripScores" :score-config="stateStore.usedScoreConfig" :disabled="!stateStore.hasSimulated"/>
+                <UsedScoreConfig :config="stateStore.usedScoreConfig" />
             </template>
             <template #run-statistics>
                 <SimulationRunStats

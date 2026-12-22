@@ -14,10 +14,12 @@ export const useSimulationStateStore = defineStore("simulationState", () => {
     const hasSimulated = ref(false);
     const simulationStats = ref(DEFAULT_SIMULATION_STATS);
     const tripScores = ref(DEFAULT_TRIP_SCORES);
+    const usedScoreConfig = ref(null);
     const isPaused = ref(false);
 
     const cachedCsvData = ref(null);
     const cachedCsvStep = ref(null);
+    const csvRunVersion = ref(0);
 
     // ---
     // Watchers to reset simulation state when relevant dashboard parameters change after a previous simulation run
@@ -54,6 +56,18 @@ export const useSimulationStateStore = defineStore("simulationState", () => {
         currentStep.value = result.step || DEFAULT_STEPS;
         simulationStats.value = result.simulation_stats || DEFAULT_SIMULATION_STATS;
         tripScores.value = result.trip_scores || DEFAULT_TRIP_SCORES;
+
+        // Keep the backend result separate from the settings for the next run.
+        if (Object.hasOwn(result, 'score_config')) {
+            const config = result.score_config;
+            usedScoreConfig.value = config?.weights && config?.advanced
+                ? {
+                    weights: { ...config.weights },
+                    advanced: { ...config.advanced },
+                    ...(config.fixed ? { fixed: { ...config.fixed } } : {}),
+                }
+                : null;
+        }
     }
 
     function resetSimulationState() {
@@ -65,8 +79,10 @@ export const useSimulationStateStore = defineStore("simulationState", () => {
         currentStep.value = DEFAULT_STEPS;
         simulationStats.value = DEFAULT_SIMULATION_STATS;
         tripScores.value = DEFAULT_TRIP_SCORES;
+        usedScoreConfig.value = null;
         cachedCsvData.value = null;
         cachedCsvStep.value = null;
+        csvRunVersion.value += 1;
     }
 
     function handleSimulationStarted() {
@@ -130,6 +146,10 @@ export const useSimulationStateStore = defineStore("simulationState", () => {
         hasSimulated,
         simulationStats,
         tripScores,
+        usedScoreConfig,
+        cachedCsvData,
+        cachedCsvStep,
+        csvRunVersion,
 
         // Getters
         housesWithLivePackageData,

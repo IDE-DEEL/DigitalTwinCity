@@ -1,6 +1,7 @@
 <script setup>
 import { useLanguageStore } from '../../stores/index.js';
 import { getCurrentTimestamp } from '../../logic/utils/timestamp.js';
+import { buildTripScoreCsv } from '../../logic/utils/scoreCsv.js';
 import { BaseButton } from '../CustomComponents.js';
 import { Leaf, Euro, UserRoundGroup, Zap, TrafficCone, Wrench} from '@lucide/vue';
 
@@ -19,6 +20,10 @@ const props = defineProps({
             total: 0
         })
     },
+    scoreConfig: {
+        type: Object,
+        default: null
+    },
     disabled: {
         type: Boolean,
         default: true
@@ -26,17 +31,9 @@ const props = defineProps({
 });
 
 const handleDownloadCSV = () => {
-    const result = props.scores;
-    const csvData = [
-        [langStore.getLabel('tripStats.category'), langStore.getLabel('tripStats.score')],
-        [langStore.getLabel('tripStats.surroundings'), Number(result.environment || 0).toFixed(1)],
-        [langStore.getLabel('tripStats.economy'), Number(result.economic || 0).toFixed(1)],
-        [langStore.getLabel('tripStats.social'), Number(result.social || 0).toFixed(1)],
-        [langStore.getLabel('tripStats.energy'), Number(result.energy || 0).toFixed(1)],
-        [langStore.getLabel('tripStats.safety'), Number(result.safety || 0).toFixed(1)],
-        [langStore.getLabel('tripStats.maintenance'), Number(result.maintenance || 0).toFixed(1)],
-        [langStore.getLabel('tripStats.total'), Number(result.total || 0).toFixed(1)]
-    ].map(row => row.join(',')).join('\n');
+    const csvData = buildTripScoreCsv(
+        props.scores, key => langStore.getLabel(key), props.scoreConfig,
+    );
 
     const timestamp = getCurrentTimestamp();
 
