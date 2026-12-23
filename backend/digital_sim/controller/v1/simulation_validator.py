@@ -1,5 +1,6 @@
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 from backend.digital_sim.controller.v1.score_config_validator import ScoreConfigPayload
+from backend.digital_sim.domain.board_zones import BoardZones
 
 class Waypoint(BaseModel):
     """Een waypoint met x en y coördinaten"""
@@ -40,6 +41,15 @@ class SimulationStartPayload(BaseModel):
     housesOnRoutes: dict[str, list[str]] = Field(..., description="Dictionary mapping route names to lists of houses on those routes")
     mapRows: int = Field(..., ge=7, le=7, description="Number of rows in the map - used for coordinate conversion (Y-coordinate)")
     scoreConfig: ScoreConfigPayload = Field(default_factory=ScoreConfigPayload)
+    boardTiles: list[dict] | None = Field(
+        default=None, min_length=1, max_length=49,
+        description="Current physical road tiles, with SVG grid positions and connections",
+    )
+
+    @model_validator(mode="after")
+    def validate_board_tiles(self):
+        BoardZones.from_payload(self.boardTiles, map_rows=self.mapRows)
+        return self
 
     @field_validator('cars')
     @classmethod

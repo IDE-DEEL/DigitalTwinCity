@@ -201,6 +201,31 @@ async def websocket_simulation_endpoint(websocket: WebSocket):
                             "data": stats,
                         })
 
+                case "get_indicators":
+                    # Raw measurements are requested separately from legacy
+                    # statistics to avoid serializing a full board on every tick.
+                    try:
+                        indicators = simulation_service.get_current_indicators()
+                        payload = indicators.to_dict() if indicators is not None else None
+                    except Exception as error:
+                        log_unexpected_error(logger, "Simulation indicators could not be collected", error)
+                        await websocket.send_json({
+                            "command": "get_indicators", "status": "error",
+                            "message": "Simulation indicators could not be collected",
+                        })
+                        continue
+
+                    if payload is None:
+                        await websocket.send_json({
+                            "command": "get_indicators", "status": "error",
+                            "message": "No simulation run available",
+                        })
+                    else:
+                        await websocket.send_json({
+                            "command": "get_indicators", "status": "success",
+                            "data": payload,
+                        })
+
                 case "export_data":
                     try:
                         csv_data = simulation_service.export_data_as_csv()
