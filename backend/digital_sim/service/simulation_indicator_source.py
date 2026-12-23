@@ -1,4 +1,4 @@
-"""Read existing simulation measurements without invoking the score calculator."""
+"""Read simulation measurements without invoking the score calculator."""
 
 from __future__ import annotations
 
@@ -17,14 +17,15 @@ if TYPE_CHECKING:
     from backend.digital_sim.domain.house import House
 
 
-# The remaining catalogue entries require event or spatial tracking.
-EXISTING_CAR_INDICATORS = (
+# The remaining catalogue entries require spatial tracking.
+COLLECTED_CAR_INDICATORS = (
     "km_total",
     "idle_sec",
     "soc_used_pct",
     "packages_delivered",
     "revenue_eur",
     "cost_eur",
+    "lane_departures",
 )
 
 
@@ -85,6 +86,7 @@ def _car_indicators(agent: CarAgent, tariffs: SimulationTariffs) -> dict[str, In
         "packages_delivered": packages,
         "revenue_eur": _estimate(packages, tariffs.revenue_per_package),
         "cost_eur": _estimate(distance, tariffs.cost_per_km),
+        "lane_departures": _measurement(getattr(agent, "lane_departures", None), count=True),
     }
 
 
@@ -103,11 +105,11 @@ def _delivered_at_house(house: House) -> IndicatorValue:
     return delivered
 
 
-def _aggregate_existing_car_indicators(
+def _aggregate_car_indicators(
     cars: dict[str, IndicatorValues],
 ) -> dict[str, IndicatorValue]:
     fleet = {}
-    for indicator in EXISTING_CAR_INDICATORS:
+    for indicator in COLLECTED_CAR_INDICATORS:
         definition = INDICATOR_CATALOGUE[indicator]
         values = [measurements[indicator] for measurements in cars.values()]
 
@@ -135,7 +137,7 @@ class SimulationIndicatorSource:
     """ME-10 measurement adapter for the existing cumulative run statistics.
 
     Create this source for one CarModel. Reading a snapshot has no side effects
-    and does not advance the model. Event and zone tracking are added separately.
+    and does not advance the model. Zone tracking will be added separately.
     """
 
     def __init__(
@@ -178,7 +180,7 @@ class SimulationIndicatorSource:
         return IndicatorSet(
             run_id=run_id,
             source="simulation",
-            fleet=_aggregate_existing_car_indicators(cars),
+            fleet=_aggregate_car_indicators(cars),
             cars=cars,
             houses=houses,
         )

@@ -120,3 +120,81 @@ deze bron aan start, pauze, hervatten, stoppen en simulatieresultaten
 volgt in ME-10.5. De meetbron maakt daarvoor nog geen eigen run-ID aan.
 De echte gebeurtenistellers en zones worden in ME-10.2 tot en met
 ME-10.4 toegevoegd. De integratietests volgen in ME-10.6.
+
+## ME-10.2 – Gebeurtenisteller voor rijstrookafwijkingen
+
+De bestaande `MovementController` bepaalt of een auto buiten de rijstrook
+rijdt aan de hand van de afstand tot de geplande route. De huidige
+booleans `is_out_of_lane` en `went_out_of_lane` blijven ongewijzigd
+beschikbaar voor de bestaande simulatie en ScoreCalculator.
+
+De nieuwe
+[LaneDepartureTracker](../backend/digital_sim/domain/lane_departure_tracker.py)
+registreert afzonderlijke gebeurtenissen:
+
+| Waargenomen toestand | Teller |
+| --- | ---: |
+| Binnen de rijstrook | 0 |
+| Buiten de rijstrook | 1 |
+| Buiten de rijstrook | 1 |
+| Buiten de rijstrook | 1 |
+| Terug binnen de rijstrook | 1 |
+| Opnieuw buiten de rijstrook | 2 |
+
+De tracker wordt aangeroepen bij de bestaande afstandscontrole, vóór de
+positiewijziging van iedere bewegingsstap. Dezelfde bestaande
+`out_of_lane_threshold` en strikte vergelijking worden gebruikt. Het is
+dus een telling van waargenomen gebeurtenissen op simulatieticks en
+geen continue detectie van exacte grensoverschrijdingen tussen twee
+ticks. De detectie zelf of het rijgedrag wordt niet aangepast.
+
+Wanneer de auto stilstaat of de simulatie gepauzeerd is en er geen
+nieuwe bewegingsmeting plaatsvindt, blijft de toestand van de tracker
+ongewijzigd. Een nieuwe bezorgronde beëindigt de lopende afwijking maar
+behoudt het cumulatieve aantal gebeurtenissen. Bij een demo-routewissel
+wordt dezelfde tracker overgedragen aan de nieuwe MovementController.
+Een nieuw automodel heeft een eigen tracker die op nul begint.
+
+### Locatie van een gebeurtenis
+
+Elke nieuwe afwijking krijgt een volgnummer en de ongeronde
+mathematische x- en y-coördinaten van de eerste waarneming buiten de
+rijstrook. De laatst geregistreerde gebeurtenis blijft beschikbaar via
+`CarAgent.last_lane_departure`, ook wanneer de route wordt gereset.
+Het volgnummer neemt alleen toe bij een nieuwe afwijking. Daardoor kan
+de zonetracker in ME-10.4 de op die stap geregistreerde afwijking
+precies één keer verwerken en toetsen of het meetpunt in de schoolzone
+ligt.
+
+Er wordt maximaal één nieuwe afwijking per bewegingsstap vastgelegd.
+De tracker bewaart alleen de laatste gebeurtenis en de teller, niet een
+onbegrensde lijst met historische afwijkingen. De toekomstige
+zonetracker moet daarom de volgnummerwijzigingen gedurende de run na
+iedere simulatiestap verwerken. Permanente historie valt buiten ME-10.
+
+### Indicatorverwerking
+
+De bestaande meetbron uit ME-10.1 leest `CarAgent.lane_departures` als
+geheel getal en bepaalt de vlootwaarde volgens de som-aggregatie uit
+de catalogus. Een ontbrekende teller wordt niet afgeleid uit de
+oude boolean. `lane_departures_school_zone` blijft onbekend totdat de
+zoneverwerking beschikbaar is. Er zijn nu zeven meetbare of
+afleidbare indicatoren via de adapter.
+
+### Testen
+
+```powershell
+python -m unittest backend.tests.test_lane_departure_tracker backend.tests.test_simulation_indicator_source backend.tests.test_movement_controller -v
+```
+
+De tests controleren de overgang tussen binnen en buiten de rijstrook,
+de bestaande detectiedrempel, de ongeronde meetlocatie, stilstand, nieuwe
+bezorgrondes, vervanging van de MovementController, onafhankelijkheid
+van tellers en aggregatie. Daarnaast is een integratietest opgenomen
+voor de demo-routewissel van de echte CarAgent via Mesa. Deze test
+vereist de reguliere Mesa-afhankelijkheid van de backend.
+
+De resterende gebeurtenistellers voor passages en zonegebonden
+afwijkingen worden in ME-10.3 en ME-10.4 toegevoegd. De opslag en
+blootstelling van de complete IndicatorSet via de simulatielifecycle
+volgen in ME-10.5.

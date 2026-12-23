@@ -3,6 +3,7 @@ from typing import Tuple
 
 from backend.digital_sim.constants import X_COORD_KEY, Y_COORD_KEY
 from backend.digital_sim.domain.pid_controller import PIDController
+from backend.digital_sim.domain.lane_departure_tracker import LaneDepartureTracker
 
 
 Point = dict[str, float]
@@ -32,12 +33,20 @@ class MovementController:
     _SENSOR_FORWARD_OFFSET_M = 0.05
     _SENSOR_LATERAL_OFFSET_M = 0.05
 
-    def __init__(self, waypoints: list[Point], target_speed: float, dt: float = 0.1):
+    def __init__(
+        self,
+        waypoints: list[Point],
+        target_speed: float,
+        dt: float = 0.1,
+        *,
+        lane_departure_tracker: LaneDepartureTracker | None = None,
+    ):
         """
         Args:
             waypoints: List of waypoints as {"x": ..., "y": ...} dicts
             target_speed: Speed the car will accelerate/decelerate towards
             dt: Timestep in seconds
+            lane_departure_tracker: Optional run-level event tracker for a replacement controller
         """
         if not waypoints or len(waypoints) < 2:
             raise ValueError("At least 2 waypoints are required")
@@ -59,6 +68,12 @@ class MovementController:
         self.finished = False
         self.is_out_of_lane = False
         self.went_out_of_lane = False
+        self.lane_departure_tracker = (
+            lane_departure_tracker if lane_departure_tracker is not None
+            else LaneDepartureTracker()
+        )
+        # A new controller starts a new route, but may belong to the same run.
+        self.lane_departure_tracker.end_episode()
 
         # Distance tracking
         self.distance_travelled = 0.0
@@ -115,7 +130,15 @@ class MovementController:
         # Find the closest point on the route
         best_seg, _proj_point, _proj_t, dist_to_route = self._find_closest_point_on_route()
 
-        if dist_to_route > self.out_of_lane_threshold:
+        outside = dist_to_route > self.out_of_lane_threshold
+        # The existing lane check uses the position before the movement step.
+        # Track the transition independently of the flag reset in update().
+        self.lane_departure_tracker.observe(
+            outside,
+            x=self.position[X_COORD_KEY],
+            y=self.position[Y_COORD_KEY],
+        )
+        if outside:
             self.went_out_of_lane = True
             self.is_out_of_lane = True
 
@@ -214,6 +237,7 @@ class MovementController:
         self.heading = self._initial_heading()
         self.actual_speed = 0.0
         self._steering_pid.reset() # Reset PID state for a clean start
+        self.lane_departure_tracker.end_episode()
 
     def _rotate_point_to_world(self, local_point: Point) -> Point:
         """

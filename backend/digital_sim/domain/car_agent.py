@@ -5,6 +5,7 @@ import mesa
 
 from backend.digital_sim.domain.route import Route
 from backend.digital_sim.domain.movement_controller import MovementController
+from backend.digital_sim.domain.lane_departure_tracker import LaneDepartureEvent
 from backend.digital_sim.constants import PACKAGE_PICKUP_TIME_IN_SECONDS, PACKAGE_DELIVERY_TIME_IN_SECONDS, METERS_PER_TILE
 from backend.digital_sim.utils.coordinate_util import convert_position_math_to_svg
 
@@ -90,6 +91,7 @@ class CarAgent(mesa.Agent):
         selected = self.model.random.choice(alternatives or routes)
 
         previous_distance = self.distance_travelled
+        departure_tracker = self._movement_controller.lane_departure_tracker
 
         self.route = Route(
             name=selected["name"],
@@ -101,6 +103,7 @@ class CarAgent(mesa.Agent):
             waypoints=self.route.waypoints,
             target_speed=self.target_speed,
             dt=self.model.delta_time,
+            lane_departure_tracker=departure_tracker,
         )
 
         # Preserve accumulated distance and battery tracking.
@@ -296,6 +299,20 @@ class CarAgent(mesa.Agent):
             return self._movement_controller.is_out_of_lane
         return False
     
+    @property
+    def lane_departures(self) -> int | None:
+        """Return the cumulative number of observed lane departure events."""
+        if self._movement_controller is None:
+            return None
+        return self._movement_controller.lane_departure_tracker.count
+
+    @property
+    def last_lane_departure(self) -> LaneDepartureEvent | None:
+        """Return the latest event with its original mathematical position."""
+        if self._movement_controller is None:
+            return None
+        return self._movement_controller.lane_departure_tracker.last_event
+
     @property
     def packages_delivered_this_trip(self):
         """Get the number of packages delivered during the current trip."""

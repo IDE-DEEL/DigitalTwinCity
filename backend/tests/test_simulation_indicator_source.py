@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 from backend.digital_sim.domain.package import Package, PackageStatus
 from backend.digital_sim.service.simulation_indicator_source import (
-    EXISTING_CAR_INDICATORS,
+    COLLECTED_CAR_INDICATORS,
     SimulationIndicatorSource,
     SimulationTariffs,
 )
@@ -24,6 +24,7 @@ def car(car_id=1, **overrides):
         "initial_state_of_charge": 100.0,
         "state_of_charge": 90.0,
         "went_out_of_lane": True,
+        "lane_departures": 0,
         **overrides,
     })
 
@@ -72,6 +73,30 @@ class SimulationIndicatorSourceTests(unittest.TestCase):
         self.assertEqual(result.houses["house-1"]["packages_delivered"], 1)
         self.assertEqual(result.houses["house-2"]["packages_delivered"], 0)
         self.assertEqual(result.fleet["packages_delivered"], 1)
+
+    def test_lane_departure_counts_are_summed_per_car_and_fleet(self):
+        result = self.make_source([
+            car(1, lane_departures=3, went_out_of_lane=True),
+            car(2, lane_departures=2, went_out_of_lane=False),
+        ]).collect_indicators("run")
+        self.assertEqual(result.cars["1"]["lane_departures"], 3)
+        self.assertEqual(result.cars["2"]["lane_departures"], 2)
+        self.assertEqual(result.fleet["lane_departures"], 5)
+        self.assertIsNone(result.fleet["lane_departures_school_zone"])
+
+    def test_missing_lane_departure_counter_is_not_inferred_from_legacy_flag(self):
+        second = car(2, went_out_of_lane=True)
+        del second.lane_departures
+        result = self.make_source([car(1, lane_departures=1), second]).collect_indicators("run")
+        self.assertEqual(result.cars["1"]["lane_departures"], 1)
+        self.assertIsNone(result.cars["2"]["lane_departures"])
+        self.assertIsNone(result.fleet["lane_departures"])
+
+    def test_invalid_lane_departure_counter_remains_unknown(self):
+        for count in (True, -1, 1.2, None, float("nan")):
+            with self.subTest(count=count):
+                result = self.make_source([car(lane_departures=count)]).collect_indicators("run")
+                self.assertIsNone(result.fleet["lane_departures"])
 
     def test_unknown_house_state_is_not_a_zero_delivery_count(self):
         houses = {
@@ -130,10 +155,10 @@ class SimulationIndicatorSourceTests(unittest.TestCase):
             distance_travelled_km=0, packages_delivered=0,
             time_idle_seconds=0, state_of_charge=100,
         )]).collect_indicators("run")
-        for name in EXISTING_CAR_INDICATORS:
+        for name in COLLECTED_CAR_INDICATORS:
             with self.subTest(name=name):
                 self.assertEqual(result.fleet[name], 0)
-        for name in set(INDICATOR_CATALOGUE) - set(EXISTING_CAR_INDICATORS):
+        for name in set(INDICATOR_CATALOGUE) - set(COLLECTED_CAR_INDICATORS):
             with self.subTest(name=name):
                 self.assertIsNone(result.fleet[name])
         self.assertEqual(dict(result.zones), {})
