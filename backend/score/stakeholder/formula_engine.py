@@ -6,6 +6,9 @@ from math import isfinite
 import re
 from types import MappingProxyType
 
+from backend.score.stakeholder.catalogue import INDICATOR_CATALOGUE, Scope
+from backend.score.stakeholder.models import IndicatorSet, IndicatorValues
+
 
 MAX_FORMULA_LENGTH = 512
 MAX_FORMULA_TOKENS = 256
@@ -293,3 +296,36 @@ def _evaluate(node: _Node, values: Mapping) -> float:
         arguments = tuple(_evaluate(child, values) for child in node.children)
         return _call_function(node.value, arguments)
     raise FormulaEvaluationError("Unsupported expression.")
+
+
+def _validated_tree(formula: str) -> tuple[_Node, frozenset[str]]:
+    root = _Parser(formula).parse()
+    indicators = set()
+    pending = [root]
+    while pending:
+        node = pending.pop()
+        if node.kind == "indicator":
+            definition = INDICATOR_CATALOGUE.get(node.value)
+            if definition is None or Scope.FLEET not in definition.scopes:
+                raise FormulaValidationError(f"Unknown fleet indicator {node.value!r}.")
+            indicators.add(node.value)
+        pending.extend(reversed(node.children))
+    return root, frozenset(indicators)
+
+
+def validate_formula(formula: str) -> frozenset[str]:
+    """Validate a formula without measurements and return its indicator IDs.
+
+    Criterion formulas use the fleet vector of the indicator catalogue.
+    Syntax, operators, names and function arities are checked before evaluation.
+    """
+    _, indicators = _validated_tree(formula)
+    return indicators
+
+
+def _indicator_values(indicators: IndicatorValues | IndicatorSet) -> IndicatorValues:
+    if isinstance(indicators, IndicatorSet):
+        return indicators.fleet
+    if isinstance(indicators, Mapping):
+        return indicators
+    raise FormulaEvaluationError("Indicator values must be a mapping or IndicatorSet.")
