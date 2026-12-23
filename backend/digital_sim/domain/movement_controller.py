@@ -77,6 +77,8 @@ class MovementController:
 
         # Distance tracking
         self.distance_travelled = 0.0
+        # Endpoints of the actual movement before any final-waypoint snap.
+        self.last_movement: tuple[tuple[float, float], tuple[float, float]] | None = None
 
         # PID controller for steering, based on the virtual magnetometer simulation.
         self._steering_pid = PIDController(kp=6.0, ki=0.02, kd=3.5, imax=15.0)
@@ -98,6 +100,7 @@ class MovementController:
         Updates actual_speed towards target_speed, then advances position
         and heading along the route if the car is currently moving.
         """
+        self.last_movement = None
         if self.finished:
             self.actual_speed = 0.0
             return
@@ -172,6 +175,10 @@ class MovementController:
         # Add the distance actually travelled
         new_pos = {X_COORD_KEY: self.position[X_COORD_KEY], Y_COORD_KEY: self.position[Y_COORD_KEY]}
         self.distance_travelled += math.hypot(new_pos[X_COORD_KEY] - prev_pos[X_COORD_KEY], new_pos[Y_COORD_KEY] - prev_pos[Y_COORD_KEY])
+        self.last_movement = (
+            (prev_pos[X_COORD_KEY], prev_pos[Y_COORD_KEY]),
+            (new_pos[X_COORD_KEY], new_pos[Y_COORD_KEY]),
+        )
 
     def _find_closest_point_on_route(self) -> Tuple[int, Point, float, float]:
         """
@@ -232,6 +239,7 @@ class MovementController:
         clears finished flag, and prepares for another route traversal.
         """
         self.finished = False
+        self.last_movement = None
         self.segment_index = 0
         self.position = {X_COORD_KEY: float(self.waypoints[0][X_COORD_KEY]), Y_COORD_KEY: float(self.waypoints[0][Y_COORD_KEY])}
         self.heading = self._initial_heading()

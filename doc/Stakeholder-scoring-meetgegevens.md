@@ -286,3 +286,113 @@ wederzijdse wegaansluitingen, tegelgrenzen en coördinatenconversie,
 ontbrekende of dubbele gegevens en onafhankelijkheid van
 momentopnamen. De integratietest controleert de bordmomentopname
 bij het starten van meerdere simulatieruns en vereist Mesa.
+
+## ME-10.4 – Zonegebonden indicatoren verzamelen
+
+Iedere auto krijgt een eigen `CarZoneTracker` als de gevalideerde
+bordmomentopname beschikbaar is. De tracker kent alleen de bordzones
+en meetgegevens; hij berekent geen scores. De bestaande
+`MovementController` geeft na elke bewegingsstap de twee ongeronde
+eindpunten van het werkelijk afgelegde lijnstuk door via
+`last_movement`. De `CarAgent` verwerkt die beweging direct. Dit geldt
+zowel voor reguliere bezorgroutes als voor demo-routes.
+
+De afstandsmeter deelt een lijnstuk op bij de horizontale en verticale
+rastergrenzen. Per deelstuk wordt het middelpunt gebruikt om de
+bijbehorende tegel te bepalen. De lengte van het deelstuk wordt
+omgerekend met de bestaande schaal van 100 meter per tegel. Alleen de
+lengte binnen een woningdragende tegel telt mee voor
+`km_residential`. Een lijnstuk dat meerdere tegels doorkruist telt dus
+niet volledig mee voor ieder gebied. Een tegel die slechts in een
+hoekpunt wordt geraakt telt niet als bezocht tussenliggend deelstuk.
+De bestaande globale afstandsteller blijft ongewijzigd.
+
+### Beschikbare metingen
+
+| Indicator | Meetwijze | Bron |
+| --- | --- | --- |
+| `km_residential` | Som van daadwerkelijk gereden deelafstanden binnen woningdragende tegels (km). | `CarAgent.zone_tracker.km_residential` |
+| `passes_school_tiles` | Iedere afzonderlijke binnenkomst op een fysieke schooltegel. | `CarAgent.zone_tracker.passes_school_tiles` |
+| `junction_passes` | Iedere afzonderlijke binnenkomst op een kruispunt- of rotondetegel. | `CarAgent.zone_tracker.junction_passes` |
+| `lane_departures_school_zone` | Iedere nieuwe rijbaanafwijking waarvan de oorspronkelijke meetpositie in de ruimere schoolzone ligt. | `CarAgent.zone_tracker.lane_departures_school_zone` |
+| `passes_per_house` | Som van woningbezoeken; per fysieke woning is een afzonderlijke teller beschikbaar via `house_passes`. | `CarAgent.zone_tracker.passes_per_house` |
+| `max_cars_same_tile` | Hoogste gelijktijdige bezetting van één wegtegel tijdens de run. | `CarModel.tile_occupancy.max_cars_same_tile` |
+
+### Gebeurtenissen en afstand
+
+Een passage is een binnenkomst op een tegel, niet het aantal
+simulatiestappen binnen die tegel. Zolang een auto binnen dezelfde
+tegel rijdt of stilstaat ontstaat geen volgende passage. Bij het
+verlaten en opnieuw binnengaan ontstaat wel een nieuw bezoek.
+Een auto die op een tegel wordt geplaatst heeft daar nog geen
+passage gemaakt. Een eindpositie exact op een tegelgrens wordt
+toegewezen volgens dezelfde halfopen grenzen als in ME-10.3.
+
+Een routeherstart of demo-routewissel kan een auto naar een andere
+positie verplaatsen zonder dat de auto die afstand daadwerkelijk rijdt.
+Dat wordt niet geregistreerd als beweging. Ook de bestaande
+eindpuntcorrectie (het plaatsen van de auto op het laatste waypoint
+binnen de doeltolerantie) wordt niet als afgelegde afstand of
+passage gemeten. Daarmee blijft de afstandmeting consistent met de
+bestaande globale afstandsteller, die deze correctie eveneens
+uitsluit.
+
+De rijbaanafwijking wordt toegewezen aan de tegel waar het evenement
+begon. Daarvoor gebruikt de tracker het oorspronkelijke meetpunt en
+volgnummer uit ME-10.2, niet de latere positie van de auto.
+Herhaald aanbieden van hetzelfde evenement telt niet opnieuw mee.
+Bij ontbrekende volgnummers is de volledige telling onbekend.
+
+Voor woningen geldt in deze eerste implementatie de tegelbenadering:
+een bezoek aan een tegel met twee fysieke woningen telt voor beide
+woningen mee. De afgelegde afstand op die tegel wordt voor
+`km_residential` daarentegen slechts eenmaal opgeteld. De meting is
+een benadering van verkeersblootstelling en geen meting van
+geluidsoverlast of afzonderlijke rijstroken langs gevels.
+
+### Bezetting en levensduur
+
+`TileOccupancyTracker` meet de gelijktijdige bezetting van alle
+wegtegels bij aanvang van de run en na iedere volledige modelstap,
+nadat alle auto's zijn bijgewerkt. Ook geparkeerde en stilstaande
+auto's tellen mee voor deze indicator. Dit meet de piek van de
+waargenomen simulatieticks en is geen continue meting tussen
+twee ticks of directe vaststelling van filevorming.
+
+De trackers bewaren cumulatieve tellers per auto en per tegel.
+Read-only momentopnamen van tegelafstanden, bezoeken,
+schoolafwijkingen, woningbezoeken en piekbezettingen maken de
+volgende aggregatiestap mogelijk zonder historische trajecten
+op te slaan. Een ontbrekende bordindeling betekent dat er geen
+zonetrackers beschikbaar zijn. Ongeldige bewegingen, een
+onderbroken gebeurtenisvolgorde of een onvolledige
+bezettingsmeting worden niet als volledige meting gepubliceerd.
+Een geldige meting zonder passages heeft wel waarde nul.
+
+Pauzeren voert geen modelstappen uit en verandert de tellers niet.
+Een volgende bezorgronde of demo-route behoudt de tellers van de
+lopende run. Een nieuw model krijgt nieuwe trackers; de metingen
+van eerdere runs worden niet hergebruikt.
+
+De metingen zijn nu beschikbaar in het simulatiemodel. In ME-10.5
+worden ze via de bestaande meetbron geaggregeerd tot een volledige
+`IndicatorSet` (vloot, auto's, woningen en zones), gekoppeld aan
+de simulatielifecycle en beschikbaar gemaakt voor de afnemers.
+Deze stap wijzigt geen WebSocket-resultaten, exports,
+frontendonderdelen of bestaande scoreformules.
+
+### Testen
+
+```powershell
+python -m unittest backend.tests.test_zone_tracker -v
+python -m pytest backend/tests -q
+```
+
+Unit tests controleren onder andere deelafstanden op tegelgrenzen,
+meerdere opeenvolgende tegelbezoeken, hoekpunten, stilstand, nieuwe
+bezoeken, toewijzing van afwijkingen aan hun beginpositie, herhaalde
+gebeurtenissen, ontbrekende meetgegevens, onafhankelijkheid van
+trackers, gelijktijdige bezetting en het uitsluiten van
+eindpuntcorrecties. Integratietests met Mesa controleren de
+daadwerkelijke modelstappen, herstart van demo-routes, geparkeerde
+auto's en afzonderlijke runs.

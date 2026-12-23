@@ -8,6 +8,7 @@ from backend.digital_sim.domain.route import Route
 from backend.digital_sim.domain.package import Package, PackageStatus
 from backend.digital_sim.domain.house import House
 from backend.digital_sim.domain.board_zones import BoardZones
+from backend.digital_sim.domain.zone_tracker import TileOccupancyTracker
 from backend.digital_sim.constants import (
     AGENT_DISTANCE_TRAVELLED_KM_KEY, CAR_ROUTE_NAME_KEY, CAR_ROUTE_WAYPOINTS_KEY, CAR_MAX_PACKAGES_KEY,
     HOUSE_PACKAGE_COUNT_KEY, HOUSE_ID_KEY, HOUSE_ROAD_COORDS_KEY,
@@ -53,6 +54,9 @@ class CarModel(mesa.Model):
         self.scenario_name = scenario_name
         self.map_rows = map_rows
         self.board_zones = board_zones
+        self.tile_occupancy = (
+            TileOccupancyTracker(board_zones) if board_zones is not None else None
+        )
         self.demo_mode = demo_mode
         self.demo_routes = demo_routes if demo_mode and demo_routes is not None else {}
 
@@ -65,6 +69,9 @@ class CarModel(mesa.Model):
                     raise ValueError(
                         f"No demo routes supplied for car {agent.id}"
                     )
+
+        # Include the initial simultaneous positions in the occupancy history.
+        self._observe_tile_occupancy()
 
         self.datacollector = mesa.DataCollector(
             model_reporters={
@@ -99,11 +106,17 @@ class CarModel(mesa.Model):
         Then collects simulation data.
         """
         self.agents.do("agent_cycle")
+        self._observe_tile_occupancy()
 
         self.datacollector.collect(self)
 
         super().step()
         self.simulation_time += self.delta_time
+
+    def _observe_tile_occupancy(self):
+        """Sample occupancy once after all cars have advanced to the same tick."""
+        if self.tile_occupancy is not None:
+            self.tile_occupancy.observe(agent.position for agent in self.agents)
 
     def get_simulation_state(self):
         """

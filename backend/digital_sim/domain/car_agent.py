@@ -6,6 +6,7 @@ import mesa
 from backend.digital_sim.domain.route import Route
 from backend.digital_sim.domain.movement_controller import MovementController
 from backend.digital_sim.domain.lane_departure_tracker import LaneDepartureEvent
+from backend.digital_sim.domain.zone_tracker import CarZoneTracker
 from backend.digital_sim.constants import PACKAGE_PICKUP_TIME_IN_SECONDS, PACKAGE_DELIVERY_TIME_IN_SECONDS, METERS_PER_TILE
 from backend.digital_sim.utils.coordinate_util import convert_position_math_to_svg
 
@@ -29,6 +30,8 @@ class CarAgent(mesa.Agent):
         self.route = route
         self.max_packages = max_packages
         self._movement_controller = MovementController(waypoints=route.waypoints, target_speed=self.target_speed)
+        board = getattr(model, "board_zones", None)
+        self.zone_tracker = CarZoneTracker(board) if board is not None else None
         self.packages_in_cargo = []
         self._last_distance_travelled = 0.0
         self.initial_state_of_charge = 100.0
@@ -71,7 +74,7 @@ class CarAgent(mesa.Agent):
                 self._start_next_demo_route()
 
             self._movement_controller.dt = dt
-            self._movement_controller.update()
+            self._advance_movement()
         else:
             self._handle_package_pickup(dt)
             self._handle_package_delivery(dt)
@@ -156,7 +159,18 @@ class CarAgent(mesa.Agent):
         can_move = self.current_delivery_house is None and not self.is_picking_up and (has_cargo or has_started)
 
         if can_move:
-            self._movement_controller.update()
+            self._advance_movement()
+
+
+    def _advance_movement(self):
+        """Advance the controller and record its actual measured movement."""
+        controller = self._movement_controller
+        controller.update()
+        if self.zone_tracker is None:
+            return
+        if controller.last_movement is not None:
+            self.zone_tracker.observe_movement(*controller.last_movement)
+        self.zone_tracker.observe_departure(controller.lane_departure_tracker.last_event)
 
 
     def _update_status_tracking(self, dt: float):
