@@ -7,6 +7,7 @@ from backend.digital_sim.domain.car_agent import CarAgent, CarStatus
 from backend.digital_sim.domain.route import Route
 from backend.digital_sim.domain.package import Package, PackageStatus
 from backend.digital_sim.domain.house import House
+from backend.digital_sim.domain.board_zones import BoardZones
 from backend.digital_sim.constants import (
     AGENT_DISTANCE_TRAVELLED_KM_KEY, CAR_ROUTE_NAME_KEY, CAR_ROUTE_WAYPOINTS_KEY, CAR_MAX_PACKAGES_KEY,
     HOUSE_PACKAGE_COUNT_KEY, HOUSE_ID_KEY, HOUSE_ROAD_COORDS_KEY,
@@ -34,6 +35,7 @@ class CarModel(mesa.Model):
         *,
         demo_mode: bool = False,
         demo_routes: Optional[dict[int, list[dict]]] = None,
+        board_zones: BoardZones | None = None,
     ):
         """Create a model with explicit normal or demo configuration.
 
@@ -50,6 +52,7 @@ class CarModel(mesa.Model):
         self.houses = {}
         self.scenario_name = scenario_name
         self.map_rows = map_rows
+        self.board_zones = board_zones
         self.demo_mode = demo_mode
         self.demo_routes = demo_routes if demo_mode and demo_routes is not None else {}
 

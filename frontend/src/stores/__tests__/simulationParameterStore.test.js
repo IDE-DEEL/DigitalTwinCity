@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
 import { useSimulationParameterStore } from '../simulationParameterStore';
 import { useMapStore } from '../mapStore';
+import boardMap from '../../../public/data/test-map4.json';
 
 beforeEach(() => setActivePinia(createPinia()));
 
@@ -53,6 +54,28 @@ describe('simulation parameters', () => {
     expect(payload.simulationSpeed).toBe(2);
     expect(payload.cars).toEqual([]);
     expect(payload.scenario.name).toBe(store.scenario);
+    expect(payload.boardTiles).toBeNull();
+  });
+  it('includes the current physical board in the start payload', () => {
+    const store = useSimulationParameterStore();
+    const mapStore = useMapStore();
+    const tiles = boardMap.map(tile => ({ ...tile }));
+    mapStore.setMapData(tiles);
+    const before = store.collectParameters().boardTiles;
+    const school = tiles.find(tile => tile.variant === '4.3-straight');
+    const neighbour = tiles.find(tile => tile.variant === '4.4-curve');
+    const originalPosition = { x: school.x, y: school.y };
+    const newPosition = { x: neighbour.x, y: neighbour.y };
+    mapStore.setMapData(tiles.map(tile => {
+      if (tile.variant === school.variant) return { ...tile, ...newPosition };
+      if (tile.variant === neighbour.variant) return { ...tile, ...originalPosition };
+      return tile;
+    }));
+    const after = store.collectParameters().boardTiles;
+    expect(before).toHaveLength(49);
+    expect(after).toHaveLength(49);
+    expect(before.find(tile => tile.variant === school.variant)).toMatchObject(originalPosition);
+    expect(after.find(tile => tile.variant === school.variant)).toMatchObject(newPosition);
   });
   it('stores loaded map data', () => {
     const store = useMapStore();

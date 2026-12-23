@@ -5,6 +5,7 @@ import { SCENARIO_OPTIONS } from "../logic/domain/scenarios";
 import { addWaypointsToCarRoute } from "../logic/service/carService";
 import { getHousesWithRoutesByScenarioKey, buildOrderedHouseInstancesOnRoutes } from "../logic/service/houseService";
 import { useMapStore } from "./mapStore";
+import { buildBoardTiles } from "../logic/domain/boardZoneBuilder.js";
 import { SIMULATION_SPEED_OPTIONS, MAP_ROWS } from "../constants/constants";
 
 import { DEFAULT_SCORE_WEIGHTS, isValidScoreWeights, DEFAULT_SCORE_ADVANCED, isValidScoreAdvanced } from "../constants/scoreConfig.js";
@@ -141,6 +142,16 @@ export const useSimulationParameterStore = defineStore("simulationParameters", (
     // ---
     // Simulation start payload getter
     // ---
+    const boardTiles = computed(() => {
+        try {
+            return buildBoardTiles(mapData.value);
+        } catch (error) {
+            // Incomplete layout data must not be interpreted as measured zones.
+            console.warn("Board zone layout unavailable:", error);
+            return null;
+        }
+    });
+
     const simulationStartPayload = computed(() => {
         return {
             cars: allCarsWithRoutes.value,
@@ -152,6 +163,7 @@ export const useSimulationParameterStore = defineStore("simulationParameters", (
             },
             housesOnRoutes: orderedHouseInstancesOnRoutes.value,
             mapRows: MAP_ROWS,
+            boardTiles: boardTiles.value,
             scoreConfig: { weights: { ...scoreWeights.value }, advanced: { ...scoreAdvanced.value } },
         };
     });

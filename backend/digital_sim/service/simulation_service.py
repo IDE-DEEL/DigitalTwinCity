@@ -11,6 +11,7 @@ from backend.digital_sim.controller.v1.score_config_validator import (
 from backend.core.error_logging import log_unexpected_error
 
 from backend.digital_sim.domain.car_model import CarModel
+from backend.digital_sim.domain.board_zones import BoardZones
 from backend.digital_sim.constants import (
     CAR_ROUTE_WAYPOINTS_KEY, CARS_KEY, CAR_TARGET_SPEED_KEY, SCENARIO_KEY, 
     SCENARIO_NAME_KEY, SCENARIO_HOUSES_LIST_KEY, HOUSE_ROAD_COORDS_KEY, 
@@ -52,6 +53,12 @@ class SimulationService:
         score_weights = replace(WEIGHTS, **score_config.weights.model_dump())
         score_advanced = score_config.advanced.to_domain()
 
+        # Validate and snapshot the current layout before replacing a run.
+        map_rows = parameters.get(MAP_ROWS_KEY, 7)
+        board_zones = BoardZones.from_payload(
+            parameters.get("boardTiles"), map_rows=map_rows,
+        )
+
         # Clean up any existing model before starting a new simulation
         if self.model is not None:
             self.dispose()
@@ -63,7 +70,6 @@ class SimulationService:
         scenario_name = scenario.get(SCENARIO_NAME_KEY, "unknown")
         houses = scenario.get(SCENARIO_HOUSES_LIST_KEY, [])
         houses_on_routes = parameters.get(HOUSES_ON_ROUTES_KEY, {})
-        map_rows = parameters.get(MAP_ROWS_KEY, 7)
 
         # Convert route waypoints from SVG coordinates to mathematical coordinates for each car
         for car in cars:
@@ -84,6 +90,9 @@ class SimulationService:
                     ),
                 })
 
+        # Older clients omit the layout and keep the original model construction.
+        zone_options = {"board_zones": board_zones} if board_zones is not None else {}
+
         # Pass the complete configuration when creating the model.
         self.model = CarModel(
             cars=cars,
@@ -94,6 +103,7 @@ class SimulationService:
             map_rows=map_rows,
             demo_mode=demo_mode,
             demo_routes=demo_routes,
+            **zone_options,
         )
         self._score_weights = score_weights
         self._score_advanced = score_advanced

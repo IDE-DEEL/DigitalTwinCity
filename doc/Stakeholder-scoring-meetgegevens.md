@@ -198,3 +198,91 @@ De resterende gebeurtenistellers voor passages en zonegebonden
 afwijkingen worden in ME-10.3 en ME-10.4 toegevoegd. De opslag en
 blootstelling van de complete IndicatorSet via de simulatielifecycle
 volgen in ME-10.5.
+
+## ME-10.3 – Dynamische zones
+
+De zones worden afgeleid van de bestaande fysieke bordonderdelen.
+De frontend levert bij het startverzoek een momentopname van het
+actuele bord aan de backend via het optionele veld `boardTiles`.
+Een bordonderdeel bevat de volgende informatie:
+
+| Veld | Betekenis |
+| --- | --- |
+| `variant` | Identiteit van het fysieke bordonderdeel |
+| `type` | Type wegdeel volgens de bestaande tegelcatalogus |
+| `x`, `y` | Actuele positie op het SVG-raster |
+| `rotation` | Actuele rotatie in stappen van 90 graden |
+| `connections` | Kardinale wegaansluitingen na rotatie |
+| `houseIds` | Identiteiten van alle fysieke woningen op de tegel |
+
+De variant verwijst naar de oorspronkelijke tegel, niet naar de
+actuele positie. De bestaande `HOUSE_INSTANCES`-catalogus koppelt
+woningen via het oorspronkelijke positievoorvoegsel van een variant
+aan de fysieke tegel. Varianten met hetzelfde oorspronkelijke
+voorvoegsel worden beschouwd als alternatieven voor hetzelfde
+woningdragende bordonderdeel. De standaardkaart bevat volgens deze
+catalogus 31 woningidentiteiten op 27 tegels. Ook woningen die niet
+in het geselecteerde bezorgscenario voorkomen worden meegenomen.
+
+### Afbakening van de zones
+
+| Zone | Definitie |
+| --- | --- |
+| Schooltegels | De fysieke varianten `4.3-straight` en `4.4-curve`. |
+| Schoolzone | De schooltegels en direct aangrenzende wegtegels met wederzijds aansluitende wegverbindingen. |
+| Woongebied | Iedere wegtegel met minstens één woning uit de bestaande catalogus. |
+| Kruispunt | Iedere tegel van type `t_split`, `cross_split`, `roundabout`, `t_split_in` of `t_split_out`, inclusief de depotvertakkingen. |
+
+Deze zones kunnen overlappen. Een schooltegel kan bijvoorbeeld ook
+tot een woongebied behoren. De zones gebruiken de volledige
+tegeloppervlakken, niet afzonderlijke rijstrookpolygonen of een
+wettelijke schoolzoneafstand. Dit is een expliciete benadering voor
+de huidige schaal van het bord. Een passage langs de school wordt
+later bepaald op basis van de schooltegels; de ruimere schoolzone is
+bedoeld voor het toewijzen van onder meer rijbaanafwijkingen.
+
+De frontend gebruikt de bestaande wegdefinities uit `TILE_LANES` en
+de bestaande rotatiefuncties. De backend controleert de structuur,
+posities, richtingwaarden en unieke tegel- en woningidentiteiten.
+`BoardZones` slaat de gevalideerde zones onveranderlijk op in het
+`CarModel`. De backend gebruikt de door de frontend aangeleverde
+bordidentiteiten, woningkoppelingen en aansluitingen; het is geen
+onafhankelijke fysieke borddetectie.
+
+Tijdens de simulatie kunnen ongeronde mathematische posities via
+`BoardZones.tile_at(x, y)` worden gekoppeld aan een tegel. Hierbij
+wordt de y-as eenmaal omgezet met `svg_y = map_rows - y`.
+De tegelgrenzen zijn halfopen: bij een gedeelde grens wordt één
+tegel gekozen. Een positie buiten het bord of op een lege plaats
+levert geen tegel op.
+
+Wanneer het bord wordt verplaatst of gedraaid, worden de zones
+opnieuw opgebouwd bij de volgende start. Tijdens een actieve of
+gepauzeerde run blijft de momentopname onveranderd. De huidige
+simulatie gebruikt een vierkant raster van 7 bij 7 tegels.
+Oudere clients zonder bordmetadata blijven werken; hun zonegegevens
+zijn onbekend, niet automatisch nul. Ook een onbeschikbare of
+onvolledige kaart wordt in de frontend niet als gemeten lege stad
+gepresenteerd. Een ongeldige meegestuurde lay-out wordt geweigerd
+voordat een bestaande simulatie wordt vervangen.
+
+Deze wijziging past de bestaande routeplanning, bezorglocaties en
+scoreberekening niet aan. De bestaande woningpositiegegevens voor
+bezorging worden niet herschreven; uitsluitend de ruimtelijke
+indicatorzones volgen de fysieke tegelidentiteiten. Het daadwerkelijk
+tellen van zonepassages, afstand in woongebieden en afwijkingen in
+de schoolzone wordt in ME-10.4 geïmplementeerd.
+
+### Testen
+
+```powershell
+python -m unittest backend.tests.test_board_zones -v
+cd frontend
+npm test -- src/logic/domain/__tests__/boardZoneBuilder.test.js src/stores/__tests__/simulationParameterStore.test.js
+```
+
+De tests controleren de verplaatsing en rotatie van bordonderdelen,
+wederzijdse wegaansluitingen, tegelgrenzen en coördinatenconversie,
+ontbrekende of dubbele gegevens en onafhankelijkheid van
+momentopnamen. De integratietest controleert de bordmomentopname
+bij het starten van meerdere simulatieruns en vereist Mesa.
