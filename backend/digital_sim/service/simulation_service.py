@@ -1,7 +1,9 @@
 import logging
 from dataclasses import replace
+from uuid import uuid4
 
 from backend.score.config import WEIGHTS, ADVANCED_CONFIG
+from backend.score.stakeholder.models import IndicatorSet
 from backend.digital_sim.controller.v1.score_config_validator import (
     ADVANCED_FIELDS,
     ScoreConfigPayload,
@@ -20,6 +22,7 @@ from backend.digital_sim.constants import (
 )
 from backend.digital_sim.utils.coordinate_util import convert_waypoints_array_from_svg_to_math
 from backend.digital_sim.service.simulation_statistics import get_simulation_statistics
+from backend.digital_sim.service.simulation_indicator_source import SimulationIndicatorSource
 from backend.digital_sim.service.simulation_scoring import calculate_simulation_scores
 import gc
 
@@ -38,6 +41,8 @@ class SimulationService:
         self.is_paused = False
         self._score_weights = replace(WEIGHTS)
         self._score_advanced = replace(ADVANCED_CONFIG)
+        self._indicator_source: SimulationIndicatorSource | None = None
+        self._indicator_run_id: str | None = None
     
     def start_simulation(self, parameters: dict):
         """
@@ -107,6 +112,9 @@ class SimulationService:
         )
         self._score_weights = score_weights
         self._score_advanced = score_advanced
+        # A new model owns a new measurement source, tariff snapshot and run ID.
+        self._indicator_source = SimulationIndicatorSource(self.model)
+        self._indicator_run_id = uuid4().hex
         self.is_paused = False
         self.is_running = True
 
@@ -128,6 +136,8 @@ class SimulationService:
         """
         if not self.is_running or not self.model:
             return {"status": "simulation_not_running"}
+        if self.is_paused:
+            return {"status": "simulation_paused"}
 
         self.model.step()
 
@@ -162,6 +172,16 @@ class SimulationService:
             result.update(self.get_current_statistics())
 
         return result
+
+    def get_current_indicators(self) -> IndicatorSet | None:
+        """Read a fresh immutable snapshot of the current or stopped run.
+
+        Collection is on demand and independent of the legacy score path.
+        The model is retained after completion/stop until disposal or a new run.
+        """
+        if self.model is None or self._indicator_source is None or self._indicator_run_id is None:
+            return None
+        return self._indicator_source.collect_indicators(self._indicator_run_id)
 
     def get_current_statistics(self):
         simulation_stats = get_simulation_statistics(self.model)
@@ -259,6 +279,9 @@ class SimulationService:
         """Destroy all simulation data."""
 
         self.is_running = False
+        self.is_paused = False
+        self._indicator_source = None
+        self._indicator_run_id = None
         self.model = None
 
         gc.collect()

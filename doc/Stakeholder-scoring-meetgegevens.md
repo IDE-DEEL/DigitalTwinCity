@@ -396,3 +396,128 @@ trackers, gelijktijdige bezetting en het uitsluiten van
 eindpuntcorrecties. Integratietests met Mesa controleren de
 daadwerkelijke modelstappen, herstart van demo-routes, geparkeerde
 auto's en afzonderlijke runs.
+
+## ME-10.5 – Aggregatie en IndicatorSet
+
+De meetbron `SimulationIndicatorSource` voegt de bestaande
+simulatiestatistieken en de ruimtelijke trackers uit ME-10.4 samen
+tot één onveranderlijke, versieerbare `IndicatorSet`. Daarmee zijn
+alle dertien indicatoren uit de afgesproken catalogus beschikbaar
+als de bijbehorende meetgegevens aanwezig zijn. Er worden geen
+stakeholder- of categoriescores berekend en de bestaande
+ScoreCalculator blijft ongewijzigd.
+
+### Aggregatieregels
+
+| Niveau | Inhoud |
+| --- | --- |
+| `fleet` | Alle dertien indicatoren, geaggregeerd volgens de catalogus. |
+| `cars` | Twaalf indicatoren per oorspronkelijke auto-ID; piekbezetting is geen individuele auto-indicator. |
+| `houses` | Bezorgde pakketten en passages per fysieke woning-ID. |
+| `zones` | De toepasselijke bijdragen en piekbezetting per fysieke wegtegel, geïdentificeerd door de tegelvariant. |
+
+De meeste vlootindicatoren gebruiken de som van de individuele
+autometingen. Voor `soc_used_pct` wordt het rekenkundig gemiddelde
+van het batterijverbruik in procentpunten gebruikt. Berekeningen
+gebruiken ongeronde waarden. De vlootwaarde van
+`max_cars_same_tile` is daarentegen het maximum van de
+piekbezettingen van de afzonderlijke tegels, niet de som van
+piekbezettingen die op verschillende tijdstippen kunnen zijn gemeten.
+
+De waarden op zoneniveau zijn bijdragen per unieke fysieke tegel.
+Hierdoor worden overlappende zonegroepen niet als dubbele
+observaties opgeslagen. Een bekende tegel buiten het toepasselijke
+gebied heeft een structurele nulbijdrage voor die indicator.
+Bijvoorbeeld: een niet-woongebied draagt precies nul bij aan
+`km_residential`. Een toepasselijke tegel zonder beschikbare
+meetgegevens krijgt `null`, net als tegels waarvoor de piekbezetting
+niet bekend is. Zonder auto's zijn er geen vloot- of zonemetingen.
+De bestaande tegelbenadering uit ME-10.3 en ME-10.4 blijft behouden.
+
+De woningstructuur omvat zowel woningen uit het bezorgscenario
+als alle fysieke woningen op de aangeleverde kaart. Een woning
+buiten het bezorgscenario kan gemeten verkeerspassages hebben,
+maar krijgt geen fictief bezorgresultaat: `packages_delivered`
+blijft `null`. Omgekeerd kan een woning uit het scenario waarvan
+geen fysieke tegel bekend is een bezorgresultaat hebben, terwijl
+het aantal passages onbekend blijft.
+
+Ontbrekende, niet-eindige en ongeldige meetwaarden blijven
+`null`. Wanneer een deel van de noodzakelijke individuele
+metingen ontbreekt wordt geen onvolledige som of gemiddelde als
+vlootwaarde gepubliceerd. Een tracker die niet bij de actuele
+bordmomentopname hoort wordt eveneens als onbeschikbaar beschouwd.
+De catalogus behoudt de bestaande identifiers, eenheden,
+aggregatieregels en versies; de verwijzingen naar databronnen zijn
+bijgewerkt. De catalogusclassificatie `requires_tracking` geeft aan
+dat een aparte gebeurtenis- of ruimtelijke tracker nodig is, niet
+dat de indicator altijd ontbreekt.
+
+### Simulatielifecycle
+
+Bij het succesvol starten van een model maakt `SimulationService`
+een nieuwe `SimulationIndicatorSource` en een unieke run-ID aan.
+De economische tarieven worden bij die start vastgelegd in de
+meetbron. Dezelfde bron en run-ID worden gebruikt tijdens rijden,
+pauzeren, hervatten, stoppen, normale voltooiing en deadlock.
+
+De methode `get_current_indicators()` retourneert op aanvraag een
+nieuwe onveranderlijke `IndicatorSet` van de huidige of gestopte run.
+Een leesactie voert geen modelstap uit en roept de ScoreCalculator
+niet aan. Tijdens een pauze is ook een rechtstreeks step-verzoek via
+de service geblokkeerd. Bij een gestopte of voltooide run blijft het
+laatste model beschikbaar, zodat dezelfde metingen kunnen worden
+opgevraagd totdat een volgende run wordt gestart of de verbinding
+wordt gesloten. Een eerder opgehaalde momentopname verandert niet
+wanneer de huidige run verdergaat of een nieuwe run begint.
+
+Een nieuw model krijgt een eigen meetbron en ID; het oude model
+wordt niet als historie bewaard en na disposal is er geen huidige
+momentopname meer beschikbaar. Permanente opslag en het opvragen
+van oude runs na een herstart vallen buiten deze story.
+
+### WebSocket-contract
+
+Om afnemers toegang te geven zonder de bestaande frontend of
+reguliere simulatie-updates uit te breiden, is een afzonderlijk
+leescommando toegevoegd aan dezelfde simulatie-WebSocket:
+
+```json
+{"command": "get_indicators"}
+```
+
+Bij succes antwoordt de backend met `command: get_indicators`,
+`status: success` en `data: IndicatorSet.to_dict()`. De data bevat
+de bestaande velden `schemaVersion`, `catalogueVersion`, `runId`,
+`source`, `fleet`, `cars`, `houses` en `zones`. Ontbrekende
+waarden worden als JSON `null` verstuurd. De run-ID kan door
+afnemers worden gebruikt om metingen bij dezelfde run te groeperen.
+
+Zonder geldig model volgt een antwoord met het statusveld
+`error` en een duidelijke melding. Een fout tijdens het
+lezen van indicatoren wordt gelogd en geweigerd zonder een verder
+geldige simulatie te stoppen. De aanvraag is alleen beschikbaar
+via de WebSocket-verbinding van de betreffende simulatie; een
+nieuwe verbinding heeft geen toegang tot het vorige model.
+
+De bestaande berichten `simulation_started`, `simulation_update`,
+`get_stats`, stopberichten en CSV-export behouden hun huidige
+inhoud. Er wordt niet bij elke beweging een volledige bordstructuur
+geserialiseerd. Een frontend voor de nieuwe indicatoren en
+stakeholderberekeningen volgt in latere stories.
+
+### Testen
+
+```powershell
+python -m pytest backend/tests/test_spatial_indicator_source.py backend/tests/test_simulation_indicator_integration.py -v
+python -m pytest backend/tests -q
+```
+
+De nieuwe unit tests controleren de dertien vlootindicatoren, de
+juiste scopes, consistente sommen, het gemiddelde batterijverbruik,
+maximumbezetting, fysieke woningen buiten het bezorgscenario,
+ontbrekende gegevens, onafhankelijkheid van bronnen, nulwaarden en
+JSON-serialisatie. Integratietests controleren de run-ID en
+tariefmomentopname, pauze/hervatten, natuurlijke voltooiing,
+deadlock, stoppen, een nieuwe run en het aparte WebSocket-commando
+met behoud van de bestaande statistiekrespons.

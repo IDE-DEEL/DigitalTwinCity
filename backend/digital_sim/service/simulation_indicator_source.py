@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from math import fsum, isfinite
 from typing import TYPE_CHECKING
 
+from backend.digital_sim.domain.board_zones import BoardZones
 from backend.digital_sim.domain.package import PackageStatus
 from backend.score.config import TRIP
 from backend.score.stakeholder.catalogue import INDICATOR_CATALOGUE
@@ -15,9 +17,10 @@ if TYPE_CHECKING:
     from backend.digital_sim.domain.car_agent import CarAgent
     from backend.digital_sim.domain.car_model import CarModel
     from backend.digital_sim.domain.house import House
+    from backend.digital_sim.domain.zone_tracker import CarZoneTracker
 
 
-# The remaining catalogue entries require spatial tracking.
+# Measurements available even when clients have no physical board metadata.
 COLLECTED_CAR_INDICATORS = (
     "km_total",
     "idle_sec",
@@ -27,6 +30,16 @@ COLLECTED_CAR_INDICATORS = (
     "cost_eur",
     "lane_departures",
 )
+
+SPATIAL_CAR_INDICATORS = (
+    "km_residential",
+    "passes_school_tiles",
+    "junction_passes",
+    "lane_departures_school_zone",
+    "passes_per_house",
+)
+
+CAR_INDICATORS = COLLECTED_CAR_INDICATORS + SPATIAL_CAR_INDICATORS
 
 
 @dataclass(frozen=True)
@@ -75,11 +88,15 @@ def _estimate(value: IndicatorValue, tariff: IndicatorValue) -> IndicatorValue:
         return None
 
 
-def _car_indicators(agent: CarAgent, tariffs: SimulationTariffs) -> dict[str, IndicatorValue]:
+def _car_indicators(
+    agent: CarAgent,
+    tariffs: SimulationTariffs,
+    tracker: CarZoneTracker | None,
+) -> dict[str, IndicatorValue]:
     distance = _measurement(getattr(agent, "distance_travelled_km", None))
     packages = _measurement(getattr(agent, "packages_delivered", None), count=True)
 
-    return {
+    values = {
         "km_total": distance,
         "idle_sec": _measurement(getattr(agent, "time_idle_seconds", None)),
         "soc_used_pct": _soc_used(agent),
@@ -88,6 +105,12 @@ def _car_indicators(agent: CarAgent, tariffs: SimulationTariffs) -> dict[str, In
         "cost_eur": _estimate(distance, tariffs.cost_per_km),
         "lane_departures": _measurement(getattr(agent, "lane_departures", None), count=True),
     }
+    for indicator in SPATIAL_CAR_INDICATORS:
+        values[indicator] = _measurement(
+            getattr(tracker, indicator, None),
+            count=INDICATOR_CATALOGUE[indicator].is_count,
+        )
+    return values
 
 
 def _delivered_at_house(house: House) -> IndicatorValue:
@@ -105,39 +128,139 @@ def _delivered_at_house(house: House) -> IndicatorValue:
     return delivered
 
 
+def _aggregate(indicator: str, values: list[IndicatorValue]) -> IndicatorValue:
+    """Apply the catalogue rule, preserving unknowns instead of partial totals."""
+    definition = INDICATOR_CATALOGUE[indicator]
+    if not values or any(value is None for value in values):
+        return None
+
+    try:
+        if definition.aggregation == "mean":
+            aggregate = fsum(values) / len(values)
+        elif definition.aggregation == "sum":
+            aggregate = sum(values) if definition.is_count else fsum(values)
+        elif definition.aggregation == "max":
+            aggregate = max(values)
+        else:
+            raise ValueError(f"Unsupported aggregation: {definition.aggregation!r}.")
+    except OverflowError:
+        return None
+    return _measurement(aggregate, count=definition.is_count)
+
+
 def _aggregate_car_indicators(
     cars: dict[str, IndicatorValues],
 ) -> dict[str, IndicatorValue]:
-    fleet = {}
-    for indicator in COLLECTED_CAR_INDICATORS:
-        definition = INDICATOR_CATALOGUE[indicator]
-        values = [measurements[indicator] for measurements in cars.values()]
+    return {
+        indicator: _aggregate(
+            indicator, [measurements[indicator] for measurements in cars.values()]
+        )
+        for indicator in CAR_INDICATORS
+    }
 
-        # A partial sum/mean must not be presented as a complete fleet value.
-        if not values or any(value is None for value in values):
-            fleet[indicator] = None
-            continue
 
-        try:
-            if definition.aggregation == "mean":
-                aggregate = fsum(values) / len(values)
-            elif definition.aggregation == "sum":
-                aggregate = sum(values) if definition.is_count else fsum(values)
-            else:
-                raise ValueError(f"Unsupported car aggregation: {definition.aggregation!r}.")
-        except OverflowError:
-            fleet[indicator] = None
-            continue
+def _matching_tracker(agent: CarAgent, board: BoardZones | None) -> CarZoneTracker | None:
+    tracker = getattr(agent, "zone_tracker", None)
+    if board is None or getattr(tracker, "board", None) is not board:
+        return None
+    return tracker
 
-        fleet[indicator] = _measurement(aggregate, count=definition.is_count)
-    return fleet
+
+def _read_map(tracker: object, field: str) -> Mapping | None:
+    value = getattr(tracker, field, None)
+    return value if isinstance(value, Mapping) else None
+
+
+def _map_value(
+    values: Mapping | None, key: str, indicator: str,
+) -> IndicatorValue:
+    value = values.get(key) if values is not None else None
+    return _measurement(value, count=INDICATOR_CATALOGUE[indicator].is_count)
+
+
+def _collect_houses(
+    model: CarModel,
+    board: BoardZones | None,
+    trackers: list[CarZoneTracker | None],
+) -> dict[str, dict[str, IndicatorValue]]:
+    houses = {}
+    model_houses = getattr(model, "houses", None)
+    if model_houses is not None:
+        for raw_id, house in model_houses.items():
+            entity_id = _entity_id(raw_id)
+            if entity_id in houses:
+                raise ValueError(f"Duplicate house ID: {entity_id!r}.")
+            houses[entity_id] = {"packages_delivered": _delivered_at_house(house)}
+
+    # Physical houses without deliveries still have traffic exposure. A house
+    # outside the delivery scenario has no measured package result.
+    if board is not None:
+        visits = [_read_map(tracker, "house_passes") for tracker in trackers]
+        for tile in board.tiles:
+            for house_id in tile.house_ids:
+                house_values = houses.setdefault(house_id, {"packages_delivered": None})
+                house_values["passes_per_house"] = _aggregate(
+                    "passes_per_house",
+                    [_map_value(counts, house_id, "passes_per_house") for counts in visits],
+                )
+    return houses
+
+
+def _collect_zones(
+    model: CarModel,
+    board: BoardZones | None,
+    trackers: list[CarZoneTracker | None],
+) -> dict[str, dict[str, IndicatorValue]]:
+    """One zone vector per physical road tile, not overlapping zone totals."""
+    if board is None:
+        return {}
+
+    entries = [_read_map(tracker, "entries_by_tile") for tracker in trackers]
+    distances = [_read_map(tracker, "distance_by_tile_km") for tracker in trackers]
+    departures = [_read_map(tracker, "school_departures_by_tile") for tracker in trackers]
+    occupancy = getattr(model, "tile_occupancy", None)
+    peaks = (
+        _read_map(occupancy, "peak_by_tile")
+        if getattr(occupancy, "board", None) is board and trackers
+        else None
+    )
+
+    def contribution(indicator, variant, applicable, measurements):
+        if not trackers:
+            return None
+        # A known tile outside the indicator's zone contributes exactly zero.
+        if variant not in applicable:
+            return _measurement(0, count=INDICATOR_CATALOGUE[indicator].is_count)
+        return _aggregate(
+            indicator, [_map_value(values, variant, indicator) for values in measurements]
+        )
+
+    zones = {}
+    for tile in board.tiles:
+        variant = tile.variant
+        zones[variant] = {
+            "km_residential": contribution(
+                "km_residential", variant, board.residential_tiles, distances,
+            ),
+            "passes_school_tiles": contribution(
+                "passes_school_tiles", variant, board.school_tiles, entries,
+            ),
+            "junction_passes": contribution(
+                "junction_passes", variant, board.junction_tiles, entries,
+            ),
+            "lane_departures_school_zone": contribution(
+                "lane_departures_school_zone", variant, board.school_zone_tiles, departures,
+            ),
+            "max_cars_same_tile": _map_value(peaks, variant, "max_cars_same_tile"),
+        }
+    return zones
 
 
 class SimulationIndicatorSource:
     """ME-10 measurement adapter for the existing cumulative run statistics.
 
     Create this source for one CarModel. Reading a snapshot has no side effects
-    and does not advance the model. Zone tracking will be added separately.
+    and does not advance the model or invoke legacy scoring.
     """
 
     def __init__(
@@ -158,29 +281,34 @@ class SimulationIndicatorSource:
         )
 
     def collect_indicators(self, run_id: str) -> IndicatorSet:
-        """Return basic measurements with unimplemented tracking fields set to null."""
+        """Return the full versioned indicator snapshot for the current model."""
+        board = getattr(self._model, "board_zones", None)
         cars = {}
+        trackers = []
         agents = getattr(self._model, "agents", None)
         if agents is not None:
             for agent in agents:
                 entity_id = _entity_id(getattr(agent, "id", None))
                 if entity_id in cars:
                     raise ValueError(f"Duplicate car ID: {entity_id!r}.")
-                cars[entity_id] = _car_indicators(agent, self._tariffs)
+                tracker = _matching_tracker(agent, board)
+                trackers.append(tracker)
+                cars[entity_id] = _car_indicators(agent, self._tariffs, tracker)
 
-        houses = {}
-        model_houses = getattr(self._model, "houses", None)
-        if model_houses is not None:
-            for raw_id, house in model_houses.items():
-                entity_id = _entity_id(raw_id)
-                if entity_id in houses:
-                    raise ValueError(f"Duplicate house ID: {entity_id!r}.")
-                houses[entity_id] = {"packages_delivered": _delivered_at_house(house)}
+        houses = _collect_houses(self._model, board, trackers)
+        zones = _collect_zones(self._model, board, trackers)
+        fleet = _aggregate_car_indicators(cars)
+        # Peak occupancy is a spatial maximum, never a sum of car maxima.
+        fleet["max_cars_same_tile"] = _aggregate(
+            "max_cars_same_tile",
+            [measurements["max_cars_same_tile"] for measurements in zones.values()],
+        )
 
         return IndicatorSet(
             run_id=run_id,
             source="simulation",
-            fleet=_aggregate_car_indicators(cars),
+            fleet=fleet,
             cars=cars,
             houses=houses,
+            zones=zones,
         )
