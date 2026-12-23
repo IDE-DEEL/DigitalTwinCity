@@ -1,5 +1,9 @@
 # ME-10 – Meetgegevens en zonegebonden indicatoren
 
+Dit document beschrijft de implementatie in volgorde van de subtaken.
+De actuele eindstand, de koppeling met de acceptatiecriteria en de
+volledige regressietestprocedure staan in ME-10.6.
+
 ## ME-10.1 – Bestaande meetgegevens
 
 ME-09 introduceert een vaste indicatorcatalogus en de brononafhankelijke
@@ -521,3 +525,206 @@ JSON-serialisatie. Integratietests controleren de run-ID en
 tariefmomentopname, pauze/hervatten, natuurlijke voltooiing,
 deadlock, stoppen, een nieuwe run en het aparte WebSocket-commando
 met behoud van de bestaande statistiekrespons.
+
+## ME-10.6 – Integratietests, regressie en eindstand
+
+ME-10 levert een meetlaag voor het toekomstige stakeholder
+scoringssysteem. De bestaande ScoreCalculator blijft verantwoordelijk
+voor de huidige categorie- en totaalscores. De nieuwe meetlaag levert
+uitsluitend de gegevens waarop stakeholders later eigen formules
+kunnen toepassen.
+
+### Samenwerking van de onderdelen
+
+```mermaid
+flowchart TD
+    Map["Actuele bordindeling (frontend)"] --> Builder["buildBoardTiles"]
+    Builder --> Start["WebSocket start + validatie"]
+    Start --> Board["BoardZones per run"]
+    Board --> Model["CarModel"]
+    Start --> Model
+    Model --> Controller["MovementController"]
+    Controller --> Departure["LaneDepartureTracker"]
+    Controller --> Tracker["CarZoneTracker"]
+    Departure --> Tracker
+    Board --> Tracker
+    Model --> Occupancy["TileOccupancyTracker"]
+    Tracker --> Source["SimulationIndicatorSource"]
+    Occupancy --> Source
+    Model --> Source
+    Source --> Snapshot["IndicatorSet"]
+    Snapshot --> Consumer["get_current_indicators / get_indicators"]
+    Model --> Legacy["Bestaande statistieken en ScoreCalculator"]
+```
+
+De meetlaag is onafhankelijk van stakeholderformules en de
+gebruikersinterface voor scores. Een toekomstige live-twinbron
+kan dezelfde `IndicatorSource`-interface implementeren en dezelfde
+`IndicatorSet` produceren. Er zijn geen wijzigingen aan de firmware,
+de fysieke bordonderdelen of de database nodig.
+
+### Overzicht van de volledige indicatorcatalogus
+
+| Indicator (ID) | Eenheid | Vlootaggregatie | Detailniveau |
+| --- | --- | --- | --- |
+| `km_total` | km | Som | Auto |
+| `km_residential` | km | Som | Auto, wegtegel |
+| `idle_sec` | s | Som | Auto |
+| `soc_used_pct` | procentpunt | Gemiddelde | Auto |
+| `packages_delivered` | pakketten | Som | Auto, woning |
+| `revenue_eur` | EUR | Som | Auto |
+| `cost_eur` | EUR | Som | Auto |
+| `lane_departures` | gebeurtenissen | Som | Auto |
+| `lane_departures_school_zone` | gebeurtenissen | Som | Auto, wegtegel |
+| `passes_school_tiles` | passages | Som | Auto, wegtegel |
+| `junction_passes` | passages | Som | Auto, wegtegel |
+| `passes_per_house` | passages | Som | Auto, woning |
+| `max_cars_same_tile` | auto's | Maximum | Wegtegel |
+
+Alle indicatoren hebben een vlootwaarde in `fleet`.
+De bezettingspiek is een gemeenschappelijke meting en heeft
+daarom geen individuele autowaarde. De detailmetingen zijn
+optioneel wanneer de relevante bron ontbreekt.
+
+### Gedeeld contract tussen frontend en backend
+
+De vaste testfixture
+[`me10_board_layout.json`](../backend/tests/fixtures/me10_board_layout.json)
+bevat twee momentopnamen van de bestaande kaart
+`frontend/public/data/test-map4.json`:
+
+- `original`: de standaardkaart met 49 wegtegels, 31
+  woningidentiteiten op 27 tegels, 21 kruispunttegels en twee
+  schooltegels.
+- `rearranged`: dezelfde fysieke onderdelen, waarbij de
+  schooltegel `4.3-straight` en de woningtegel `2.2-straight`
+  van plaats zijn gewisseld. De schooltegel is ook naar
+  90 graden gedraaid.
+
+Frontendtests vergelijken de werkelijke uitvoer van
+`buildBoardTiles` voor beide kaarten met deze vaste fixture.
+De backendtests voeren dezelfde gegevens door de echte
+`SimulationStartPayload`-validatie en `BoardZones`-constructie.
+Daarmee wordt een afwijking tussen de twee implementaties zichtbaar.
+De fixture is een regressiereferentie en geen nieuwe fysieke kaart
+of productieconfiguratie. Bij een bewuste wijziging aan de
+kaartcatalogus moet de fixture opnieuw worden opgebouwd en
+inhoudelijk worden gecontroleerd.
+
+Het nieuwe regressiescenario doorloopt twee deterministische,
+rechte bezorgroutes vanuit verschillende startposities op de
+standaardkaart en de herschikte kaart. De routes en bezorgpolygonen
+zijn vaste, vereenvoudigde testinvoer: dit is geen test van de
+automatische routeplanning of de exacte rijstrookgeometrie.
+Er wordt met echte CarAgents, bewegingen, pakketten,
+bezorgtellers, zonetrackers en een SimulationService gewerkt;
+de integratietest vereist Mesa.
+
+Bij gelijke routes en bezorgopdrachten moeten onder andere
+de volgende eigenschappen behouden blijven:
+
+- Twee pakketten worden bezorgd en de reguliere simulatie eindigt.
+- De totale afgelegde afstand, legacy-statistieken en scores zijn
+  gelijk tussen de twee kaarten.
+- Op de oorspronkelijke locatie wordt na de omwisseling niet meer
+  een passage langs de verplaatste schooltegel geteld.
+- Het voormalige schoolwegdeel wordt nu als woningdragende
+  tegel gemeten, zodat de woonafstand en woningpassages toenemen.
+- De maximale bezetting is gebaseerd op gemeenschappelijke
+  waarnemingen, niet op het totaal van alle bezoeken.
+- Nieuwe meetmomentopnamen krijgen een eigen run-ID. Eerdere
+  momentopnamen blijven onveranderd.
+- Opvragen van indicatoren wijzigt de bestaande score of CSV-export
+  niet.
+
+Daarnaast controleert een deterministische contracttest zonder Mesa
+de afzonderlijke zonebijdragen op beide kaarten, inclusief een
+rijbaanafwijking op de voormalige schoolzonebuur en een passage
+over de nieuwe schoolpositie, en de JSON-roundtrip van de
+`IndicatorSet`.
+
+### Traceerbaarheid van de acceptatiecriteria
+
+| Acceptatiecriterium | Implementatie en testbewijs |
+| --- | --- |
+| Meetgegevens onafhankelijk van scores; bestaande gegevens hergebruiken | `SimulationIndicatorSource`, `test_simulation_indicator_source.py` |
+| De afgesproken indicatoren kennen meetwaarden | `test_spatial_indicator_source.py`, volledige catalogus |
+| Afzonderlijke rijbaanafwijkingen registreren | `LaneDepartureTracker`, `test_lane_departure_tracker.py` |
+| Afwijkingen in de schoolzone afzonderlijk tellen | `CarZoneTracker.observe_departure`, `test_zone_tracker.py` |
+| Schoolpassages, woonafstand en kruispuntpassages registreren | `CarZoneTracker`, `test_zone_tracker.py` |
+| Zones baseren op bestaande bordonderdelen en actuele posities | `buildBoardTiles`, `BoardZones`, frontend- en backendcontracttests |
+| Zones volgen verplaatste onderdelen; geen nieuwe fysieke onderdelen | `me10_board_layout.json`, `test_me10_board_contract.py` |
+| Geen onterechte dubbele gebeurtenissen bij meerdere stappen | `test_lane_departure_tracker.py`, `test_zone_tracker.py` |
+| Meetgegevens per auto en run beschikbaar; correcte aggregatie | `test_spatial_indicator_source.py`, `test_simulation_indicator_integration.py` |
+| Onbekende waarden niet als fictieve meetwaarden weergeven | `test_simulation_indicator_source.py`, `test_spatial_indicator_source.py` |
+| Reset bij nieuwe run; pauze en hervatten behouden metingen | `test_simulation_indicator_integration.py`, `test_me10_board_contract.py` |
+| Brononafhankelijke IndicatorSet beschikbaar | `IndicatorSet`, `IndicatorSource`, JSON-roundtriptests en `get_indicators` |
+| Bestaande simulatie en ScoreCalculator blijven functioneren | Volledige backendregressie, `test_me10_board_contract.py`; bestaande score-, statistiek- en exporttests |
+| Alle bestaande en nieuwe tests slagen | Uitvoering van de volledige backend- en frontendsuites in de reguliere ontwikkelomgeving |
+
+Deze tabel koppelt alle acceptatiecriteria aan implementatie
+en verificatie. De uitvoer van de volledige testsuite en de
+peerreview moeten bij de afronding van de pull request nog
+worden bevestigd; de tabel is geen verklaring dat daarmee
+automatisch aan de Definition of Done is voldaan.
+
+### Regressie uitvoeren
+
+Gebruik de normale backendomgeving en voer vanaf de hoofdmap uit:
+
+```powershell
+python -m pytest backend/tests/test_me10_board_contract.py -v
+python -m pytest backend/tests -q
+```
+
+Voor de frontend:
+
+```powershell
+cd frontend
+npm test -- src/logic/domain/__tests__/boardZoneBuilder.test.js src/stores/__tests__/simulationParameterStore.test.js
+npm test
+npm run build
+cd ..
+```
+
+De volledige backendtests vereisen de projectafhankelijkheden,
+waaronder Mesa. Een overgeslagen integratietest is geen bevestiging
+van een geslaagde integratie. De echte testsuite moet daarom in de
+normale projectomgeving worden uitgevoerd.
+
+### Handmatige controle via de WebSocket
+
+De nieuwe metingen kunnen via een testclient op dezelfde
+simulatieverbinding gecontroleerd worden. Start daarvoor een
+simulatie met een geldig startpayload inclusief `boardTiles`.
+Een nieuwe losse WebSocket-verbinding deelt geen bestaand
+simulatiemodel met de dashboardverbinding.
+
+1. Vraag `get_indicators` op zodra de run gestart is en controleer
+   de `runId`, dertien vlootvelden en de detailstructuren.
+2. Laat auto's rijden en vraag de indicatoren opnieuw op.
+3. Pauzeer en lees tweemaal: de run-ID en waarden blijven gelijk.
+4. Hervat, laat verder rijden en stop. De laatste meetgegevens
+   blijven op dezelfde verbinding opvraagbaar.
+5. Start een andere run met de schooltegel op een nieuwe positie.
+   De run-ID verandert en de tellers starten opnieuw. Controleer
+   dat de relevante indicatoren bij de actuele indeling horen.
+6. Start desgewenst zonder `boardTiles`: de bestaande statistieken
+   blijven beschikbaar, maar de zonegebonden indicatoren zijn
+   `null` en `zones` is leeg.
+
+### Grenzen van de huidige implementatie
+
+De meeste zone-indicatoren gebruiken volledige tegels als
+benadering van verkeersblootstelling. Er worden geen gemeten
+geluids-, emissie-, letsel- of verkeersopstoppingswaarden
+voorgesteld. Bezetting en afwijkingen zijn metingen op
+simulatieticks en geen continue metingen tussen ticks.
+Batterijverbruik is een netto-afname in procentpunten; kosten
+en opbrengsten worden berekend met modelschattingen.
+Nieuwe bordindelingen worden verwerkt bij de volgende run;
+de geometrie blijft tijdens de actieve run onveranderd.
+
+De fysieke Digital Twin als tweede meetbron, stakeholderformules,
+rolspecifieke scores, presentatie in het dashboard en permanente
+opslag van simulatieruns behoren niet tot ME-10.

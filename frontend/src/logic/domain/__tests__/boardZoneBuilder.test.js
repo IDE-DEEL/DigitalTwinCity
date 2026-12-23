@@ -7,7 +7,24 @@ const original = JSON.parse(readFileSync(
     new URL("../../../../public/data/test-map4.json", import.meta.url), "utf8",
 ));
 
+const sharedFixture = JSON.parse(readFileSync(
+    new URL("../../../../../backend/tests/fixtures/me10_board_layout.json", import.meta.url), "utf8",
+));
+
 describe("board zone layout", () => {
+    it("matches the shared backend contract for the standard board", () => {
+        assert.deepEqual(buildBoardTiles(original), sharedFixture.original);
+    });
+
+    it("matches the shared backend contract after swapping and rotating physical pieces", () => {
+        const rearranged = original.map(tile => {
+            if (tile.variant === "4.3-straight") return { ...tile, x: 2, y: 2, rotation: 90 };
+            if (tile.variant === "2.2-straight") return { ...tile, x: 4, y: 3 };
+            return tile;
+        });
+        assert.deepEqual(buildBoardTiles(rearranged), sharedFixture.rearranged);
+    });
+
     it("serializes the actual board and all physical houses", () => {
         const tiles = buildBoardTiles(original);
         assert.equal(tiles.length, original.length);
