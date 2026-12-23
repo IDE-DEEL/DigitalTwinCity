@@ -4,6 +4,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from math import isfinite
 import re
+from types import MappingProxyType
 
 
 MAX_FORMULA_LENGTH = 512
@@ -11,6 +12,13 @@ MAX_FORMULA_TOKENS = 256
 MAX_FORMULA_NODES = 128
 MAX_FORMULA_DEPTH = 32
 MAX_FUNCTION_ARGUMENTS = 16
+
+_FUNCTION_ARITY = MappingProxyType({
+    "scale": (3, 3),
+    "clamp": (3, 3),
+    "min": (1, MAX_FUNCTION_ARGUMENTS),
+    "max": (1, MAX_FUNCTION_ARGUMENTS),
+})
 
 
 class FormulaError(ValueError):
@@ -173,6 +181,8 @@ class _Parser:
             return self._node("number", value)
         if token.kind == "name":
             self._take()
+            if self.current.kind == "(":
+                return self._call(token, depth)
             return self._node("indicator", token.text)
         if token.kind == "(":
             self._take()
@@ -182,6 +192,76 @@ class _Parser:
         raise FormulaValidationError(
             f"Expected a number, indicator or '(' at position {token.position}."
         )
+
+    def _call(self, token: _Token, depth: int) -> _Node:
+        if token.text not in _FUNCTION_ARITY:
+            raise FormulaValidationError(f"Unknown function {token.text!r}.")
+        minimum, maximum = _FUNCTION_ARITY[token.text]
+        self._expect("(")
+        arguments = []
+        if self.current.kind != ")":
+            while True:
+                if len(arguments) >= maximum:
+                    raise FormulaValidationError(
+                        f"{token.text} accepts at most {maximum} arguments."
+                    )
+                arguments.append(self._expression(depth + 1))
+                if self.current.kind != ",":
+                    break
+                self._take()
+        self._expect(")")
+        if len(arguments) < minimum:
+            raise FormulaValidationError(
+                f"{token.text} requires at least {minimum} arguments."
+            )
+        return self._node("call", token.text, *arguments)
+
+
+def _clamp(value: float, lower: float, upper: float) -> float:
+    if lower > upper:
+        raise FormulaEvaluationError("clamp lower bound must not exceed upper bound.")
+    return min(upper, max(lower, value))
+
+
+def _scale(value: float, worst: float, best: float) -> float:
+    if worst == best:
+        raise FormulaEvaluationError("scale worst and best must be different.")
+
+    # Check endpoints before subtraction so out-of-range values cannot overflow.
+    if worst < best:
+        if value <= worst:
+            return 0.0
+        if value >= best:
+            return 100.0
+    else:
+        if value >= worst:
+            return 0.0
+        if value <= best:
+            return 100.0
+
+    span = best - worst
+    if not isfinite(span):
+        # Opposite-sign finite extremes may overflow when subtracted.
+        factor = max(abs(best), abs(worst))
+        span = best / factor - worst / factor
+        fraction = (value / factor - worst / factor) / span
+    else:
+        fraction = (value - worst) / span
+    return _clamp(fraction * 100.0, 0.0, 100.0)
+
+
+def _call_function(name: str, arguments: tuple[float, ...]) -> float:
+    if name == "scale":
+        result = _scale(*arguments)
+    elif name == "clamp":
+        result = _clamp(*arguments)
+    elif name == "min":
+        result = min(arguments)
+    elif name == "max":
+        result = max(arguments)
+    else:
+        raise FormulaEvaluationError("Unsupported function.")
+    return _finite_number(result, f"{name} result", FormulaEvaluationError)
 
 
 def _evaluate(node: _Node, values: Mapping) -> float:
@@ -209,4 +289,7 @@ def _evaluate(node: _Node, values: Mapping) -> float:
         else:
             raise FormulaEvaluationError("Unsupported arithmetic operation.")
         return _finite_number(result, "Arithmetic result", FormulaEvaluationError)
+    if node.kind == "call":
+        arguments = tuple(_evaluate(child, values) for child in node.children)
+        return _call_function(node.value, arguments)
     raise FormulaEvaluationError("Unsupported expression.")
