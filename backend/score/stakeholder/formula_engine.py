@@ -36,6 +36,14 @@ class FormulaEvaluationError(FormulaError):
     """The expression cannot be evaluated with the supplied measurements."""
 
 
+class MissingIndicatorError(FormulaEvaluationError):
+    """A required indicator has no available measurement."""
+
+    def __init__(self, indicator: str):
+        self.indicator = indicator
+        super().__init__(f"Missing value for indicator {indicator!r}.")
+
+
 @dataclass(frozen=True)
 class _Token:
     kind: str
@@ -267,35 +275,70 @@ def _call_function(name: str, arguments: tuple[float, ...]) -> float:
     return _finite_number(result, f"{name} result", FormulaEvaluationError)
 
 
-def _evaluate(node: _Node, values: Mapping) -> float:
+def _arithmetic(operator: str, left: float, right: float) -> float:
+    if operator == "+":
+        result = left + right
+    elif operator == "-":
+        result = left - right
+    elif operator == "*":
+        result = left * right
+    elif operator == "/":
+        if right == 0:
+            raise FormulaEvaluationError("Division by zero.")
+        result = left / right
+    else:
+        raise FormulaEvaluationError("Unsupported arithmetic operation.")
+    return _finite_number(result, "Arithmetic result", FormulaEvaluationError)
+
+
+def _evaluate(node: _Node, values: Mapping[str, float]) -> float:
     if node.kind == "number":
         return node.value
     if node.kind == "indicator":
-        return _finite_number(
-            values.get(node.value), f"Indicator {node.value!r}", FormulaEvaluationError
-        )
+        return values[node.value]
     if node.kind == "unary":
         operand = _evaluate(node.children[0], values)
         return operand if node.value == "+" else -operand
     if node.kind == "binary":
         left, right = (_evaluate(child, values) for child in node.children)
-        if node.value == "+":
-            result = left + right
-        elif node.value == "-":
-            result = left - right
-        elif node.value == "*":
-            result = left * right
-        elif node.value == "/":
-            if right == 0:
-                raise FormulaEvaluationError("Division by zero.")
-            result = left / right
-        else:
-            raise FormulaEvaluationError("Unsupported arithmetic operation.")
-        return _finite_number(result, "Arithmetic result", FormulaEvaluationError)
+        return _arithmetic(node.value, left, right)
     if node.kind == "call":
         arguments = tuple(_evaluate(child, values) for child in node.children)
         return _call_function(node.value, arguments)
     raise FormulaEvaluationError("Unsupported expression.")
+
+
+def _check_static(node: _Node) -> float | None:
+    """Check constant subexpressions and statically knowable domain errors.
+
+    None means this subexpression needs measurements; it is not a numeric zero.
+    """
+    if node.kind == "number":
+        return node.value
+    if node.kind == "indicator":
+        return None
+
+    arguments = tuple(_check_static(child) for child in node.children)
+    if node.kind == "binary" and node.value == "/" and arguments[1] == 0:
+        raise FormulaEvaluationError("Division by zero.")
+    if node.kind == "call" and node.value in ("scale", "clamp"):
+        lower, upper = arguments[1:]
+        if lower is not None and upper is not None:
+            if node.value == "scale" and lower == upper:
+                raise FormulaEvaluationError("scale worst and best must be different.")
+            if node.value == "clamp" and lower > upper:
+                raise FormulaEvaluationError(
+                    "clamp lower bound must not exceed upper bound."
+                )
+    if any(argument is None for argument in arguments):
+        return None
+    if node.kind == "unary":
+        return arguments[0] if node.value == "+" else -arguments[0]
+    if node.kind == "binary":
+        return _arithmetic(node.value, *arguments)
+    if node.kind == "call":
+        return _call_function(node.value, arguments)
+    raise FormulaValidationError("Unsupported expression.")
 
 
 def _validated_tree(formula: str) -> tuple[_Node, frozenset[str]]:
@@ -310,6 +353,10 @@ def _validated_tree(formula: str) -> tuple[_Node, frozenset[str]]:
                 raise FormulaValidationError(f"Unknown fleet indicator {node.value!r}.")
             indicators.add(node.value)
         pending.extend(reversed(node.children))
+    try:
+        _check_static(root)
+    except FormulaEvaluationError as error:
+        raise FormulaValidationError(str(error)) from None
     return root, frozenset(indicators)
 
 
@@ -317,7 +364,8 @@ def validate_formula(formula: str) -> frozenset[str]:
     """Validate a formula without measurements and return its indicator IDs.
 
     Criterion formulas use the fleet vector of the indicator catalogue.
-    Syntax, operators, names and function arities are checked before evaluation.
+    Syntax, names, function arities and constant domain errors are checked.
+    Value-dependent errors are only knowable during evaluation.
     """
     _, indicators = _validated_tree(formula)
     return indicators
@@ -329,3 +377,26 @@ def _indicator_values(indicators: IndicatorValues | IndicatorSet) -> IndicatorVa
     if isinstance(indicators, Mapping):
         return indicators
     raise FormulaEvaluationError("Indicator values must be a mapping or IndicatorSet.")
+
+
+def evaluate_formula(formula: str, indicators: IndicatorValues | IndicatorSet) -> float:
+    """Evaluate one validated criterion formula and clamp its score to [0, 100].
+
+    Only measurements referenced by the formula are read. Unavailable and
+    invalid measurements fail explicitly; no score is produced in that case.
+    """
+    root, required = _validated_tree(formula)
+    source = _indicator_values(indicators)
+    measurements = {}
+    for indicator in sorted(required):
+        value = source.get(indicator)
+        if value is None:
+            raise MissingIndicatorError(indicator)
+        measurements[indicator] = _finite_number(
+            value, f"Indicator {indicator!r}", FormulaEvaluationError
+        )
+
+    result = _finite_number(
+        _evaluate(root, measurements), "Criterion score", FormulaEvaluationError
+    )
+    return _clamp(result, 0.0, 100.0)
