@@ -20,16 +20,19 @@ class StakeholderCalculator:
 
         # Use precisely the fleet measurements referenced by each formula.
         results = []
-        for criterion in role.criteria:
+        for criterion, weight in zip(role.criteria, role.normalized_weights, strict=True):
             required = validate_formula(criterion.formula)
             score = evaluate_formula(criterion.formula, indicators)
             used = {key: indicators.fleet[key] for key in sorted(required)}
-            contribution = criterion.weight / role.total_weight * score
+            contribution = weight * score
             results.append(CriterionScore(criterion, used, score, contribution))
 
+        # A weighted mean is bounded by the criterion scores. Clamp only
+        # floating-point drift at the boundaries; retain unrounded contributions.
+        total = min(100.0, max(0.0, fsum(item.contribution for item in results)))
         return StakeholderScore(
             run_id=indicators.run_id,
             role=role,
             criteria=tuple(results),
-            total=min(100.0, fsum(item.contribution for item in results)),
+            total=total,
         )

@@ -104,8 +104,8 @@ class StakeholderScore:
         object.__setattr__(self, "total", _score_number(self.total, "Total score"))
 
         # Check the result supplied by the evaluator; do not silently repair it.
-        for item in criteria:
-            expected = item.definition.weight / self.role.total_weight * item.score
+        for item, weight in zip(criteria, self.role.normalized_weights, strict=True):
+            expected = weight * item.score
             if not isclose(item.contribution, expected, rel_tol=0, abs_tol=_SCORE_TOLERANCE):
                 raise ValueError(f"Inconsistent contribution for {item.definition.criterion!r}.")
         if not isclose(
