@@ -1,5 +1,6 @@
 """Calculate one stakeholder's criterion scores from an indicator snapshot."""
 
+from collections.abc import Iterable
 from math import fsum
 
 from backend.score.stakeholder.definitions import StakeholderRole
@@ -10,7 +11,11 @@ from backend.score.stakeholder.formula_engine import (
     validate_formula,
 )
 from backend.score.stakeholder.models import IndicatorSet
-from backend.score.stakeholder.results import CriterionScore, StakeholderScore
+from backend.score.stakeholder.results import (
+    CriterionScore,
+    StakeholderFailure,
+    StakeholderScore,
+)
 
 
 class StakeholderCalculationError(ValueError):
@@ -121,3 +126,29 @@ class StakeholderCalculator:
             criteria=tuple(results),
             total=total,
         )
+
+
+    def calculate_many(
+        self, roles: Iterable[StakeholderRole], indicators: IndicatorSet
+    ) -> tuple[StakeholderScore | StakeholderFailure, ...]:
+        """Evaluate roles independently, preserving input order and duplicate names.
+
+        Expected role-specific errors become failure objects; no fallback score,
+        partial result, or aggregate city score is produced. An invalid shared
+        IndicatorSet is a request-level error, not a role-specific failure.
+        """
+        _validate_indicator_set(indicators)
+        outcomes = []
+        for role in roles:
+            try:
+                outcomes.append(self.calculate(role, indicators))
+            except StakeholderCalculationError as error:
+                outcomes.append(StakeholderFailure(
+                    run_id=indicators.run_id,
+                    stakeholder=error.stakeholder,
+                    stage=error.stage,
+                    criterion=error.criterion,
+                    indicator=error.indicator,
+                    message=str(error),
+                ))
+        return tuple(outcomes)

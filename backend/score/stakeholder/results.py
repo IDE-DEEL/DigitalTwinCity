@@ -164,3 +164,15 @@ class StakeholderScore:
             total=payload["total"],
             schema_version=payload["schemaVersion"],
         )
+
+
+@dataclass(frozen=True)
+class StakeholderFailure:
+    """An expected calculation failure for one role, deliberately without a score."""
+
+    run_id: str
+    stakeholder: str | None
+    stage: str
+    message: str
+    criterion: str | None = None
+    indicator: str | None = None
