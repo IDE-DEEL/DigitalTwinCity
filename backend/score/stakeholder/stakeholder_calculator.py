@@ -104,7 +104,13 @@ class StakeholderCalculator:
 
             used = {key: indicators.fleet[key] for key in sorted(required)}
             contribution = weight * score
-            results.append(CriterionScore(criterion, used, score, contribution))
+            results.append(CriterionScore(
+                definition=criterion,
+                indicator_values=used,
+                score=score,
+                contribution=contribution,
+                normalized_weight=weight,
+            ))
 
         # A weighted mean is bounded by the criterion scores. Clamp only
         # floating-point drift at the boundaries; retain unrounded contributions.
