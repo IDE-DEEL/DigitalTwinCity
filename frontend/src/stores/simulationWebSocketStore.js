@@ -93,6 +93,8 @@ export const useSimulationWebSocketStore = defineStore("simulationWebSocket", ()
                 // Notify even if a command-specific response callback consumes the final message.
                 if (result?.runStorage?.status === 'error') {
                     toast.error(runHistoryLabels(languageStore.currentLanguage).storageFailed);
+                } else if (result?.runStorage?.status === 'not_authorized') {
+                    toast.info(runHistoryLabels(languageStore.currentLanguage).notAuthorized);
                 }
 
                 // 1. response handler (request/response)

@@ -3,6 +3,7 @@
 import asyncio
 import logging
 from dataclasses import dataclass, field
+from datetime import datetime
 
 from backend.core.error_logging import log_unexpected_error
 from backend.score.stakeholder.run_history import SavedSimulationRun, utc_now
@@ -23,14 +24,14 @@ class RunRecorder:
     owner: str | None
     scenario: str
     demo_mode: bool
-    started_at: object = field(default_factory=utc_now)
+    started_at: datetime = field(default_factory=utc_now)
     _snapshot: SavedSimulationRun | None = field(default=None, init=False)
     _task: asyncio.Task | None = field(default=None, init=False)
     _status: str | None = field(default=None, init=False)
 
-    async def finish(self, service, status: str) -> dict | None:
+    async def finish(self, service, status: str) -> dict:
         if self.owner is None:
-            return None
+            return {"status": "not_authorized"}
 
         # The first terminal event fixes the status and measurements. Retrying
         # storage cannot replace a completed run with a later stop/disconnect.

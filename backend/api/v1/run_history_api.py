@@ -4,16 +4,17 @@ import logging
 from typing import Any
 from uuid import UUID
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Response
+from fastapi import APIRouter, Body, Depends, HTTPException, Request, Response
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from backend.api.v1.auth_dependencies import verify_access_token
 from backend.core.error_logging import log_unexpected_error
+from backend.core.config import settings
 from backend.data.db.database import get_db
 from backend.data.repositories.run_history_repo import RunHistoryRepository
 from backend.score.stakeholder.stakeholder_calculator import StakeholderCalculationError
-from backend.services.run_history_access import authorized_owner
+from backend.services.run_history_access import authorized_owner, trusted_origin
 from backend.services.run_history_service import RunHistoryService
 
 
@@ -64,9 +65,13 @@ def get_run(run_id: UUID, response: Response, owner: str = Depends(_owner),
 
 
 @router.post("/{run_id}/assessments", status_code=201)
-def reassess_run(run_id: UUID, response: Response, definition: Any = Body(...),
+def reassess_run(run_id: UUID, request: Request, response: Response, definition: Any = Body(...),
                  owner: str = Depends(_owner), service: RunHistoryService = Depends(_service)):
     response.headers["Cache-Control"] = "no-store"
+    if not trusted_origin(request, settings.cors_allow_origins):
+        raise HTTPException(status_code=403, detail="Ongeldige herkomst van het verzoek.")
+    if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
+        raise HTTPException(status_code=415, detail="Gebruik application/json.")
     try:
         return service.reassess(owner, run_id.hex, definition)
     except LookupError:

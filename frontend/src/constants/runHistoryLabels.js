@@ -38,6 +38,7 @@ const labels = {
         values: 'Gebruikte indicatorwaarden',
         constant: 'Geen indicatoren gebruikt',
         explanation: 'De backend gebruikt uitsluitend de opgeslagen IndicatorSet; eerdere beoordelingen blijven ongewijzigd.',
+        notAuthorized: 'Deze run is niet opgeslagen. Log in met een geldige toegangscode en controleer de verbinding.',
         storageFailed: 'De simulatie is beëindigd, maar kon niet worden opgeslagen. Controleer de databaseverbinding.',
 
         statuses: {
@@ -86,6 +87,7 @@ const labels = {
         values: 'Indicator values used',
         constant: 'No indicators used',
         explanation: 'The backend uses only the saved IndicatorSet; earlier assessments remain unchanged.',
+        notAuthorized: 'This run was not saved. Sign in with a valid access code and check the connection.',
         storageFailed: 'The simulation ended, but could not be saved. Check the database connection.',
 
         statuses: {

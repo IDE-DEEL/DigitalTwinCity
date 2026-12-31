@@ -21,7 +21,8 @@ def _identifier(value: str) -> None:
     if not isinstance(value, str):
         raise ValueError("Invalid history identifier.")
     try:
-        UUID(value)
+        if UUID(value).hex != value:
+            raise ValueError("Non-canonical history identifier.")
     except ValueError:
         raise ValueError("Invalid history identifier.") from None
 

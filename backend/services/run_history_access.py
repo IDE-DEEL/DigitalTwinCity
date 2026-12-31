@@ -1,5 +1,6 @@
 """Access-code scoped history; never accept an owner from a client payload."""
 
+from collections.abc import Mapping
 from datetime import datetime, timezone
 from urllib.parse import urlsplit
 
@@ -28,13 +29,24 @@ def authorized_owner(payload: dict, db) -> str:
     raise HTTPException(status_code=401, detail="De toegangscode is niet meer geldig.")
 
 
+def trusted_origin(connection, allowed_origins) -> bool:
+    origin = connection.headers.get("origin")
+    if origin is None or origin in allowed_origins:
+        return True
+    try:
+        parsed = urlsplit(origin)
+    except ValueError:
+        return False
+    return parsed.scheme in {"http", "https"} and parsed.netloc == connection.url.netloc
+
+
 def websocket_owner(websocket) -> str | None:
     """Determine ownership at start, using a verified session and trusted origin.
 
     Anonymous legacy clients may still simulate, but cannot create or read history.
     """
     cookies = getattr(websocket, "cookies", {})
-    if not cookies:
+    if not isinstance(cookies, Mapping) or not cookies:
         return None
 
     from backend.core.config import settings
@@ -46,12 +58,8 @@ def websocket_owner(websocket) -> str | None:
 
     # CORS does not protect WebSockets. Allow configured frontend origins and
     # the same HTTP(S) host (including reverse-proxied TLS connections).
-    origin = websocket.headers.get("origin")
-    if origin is not None:
-        parsed = urlsplit(origin)
-        same_host = parsed.scheme in {"http", "https"} and parsed.netloc == websocket.url.netloc
-        if not same_host and origin not in settings.cors_allow_origins:
-            return None
+    if not trusted_origin(websocket, settings.cors_allow_origins):
+        return None
 
     try:
         payload = verify_access_token(websocket)
