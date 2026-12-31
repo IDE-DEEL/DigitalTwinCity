@@ -1,6 +1,7 @@
 <script setup>
 import { computed, nextTick, ref } from 'vue';
 import { completeFormula, FORMULA_FUNCTIONS, tokenAt } from '../../logic/stakeholder/formulaCompletion.js';
+import { useFormulaPreview } from '../../logic/stakeholder/useFormulaPreview.js';
 import { formulaLabels } from '../../constants/formulaLabels.js';
 
 const props = defineProps({
@@ -12,6 +13,10 @@ const props = defineProps({
 });
 const emit = defineEmits(['update:formula', 'reset']);
 const labels = computed(() => formulaLabels(props.language));
+const {
+    requiredIndicators, inputs, validated, pending, error, score, valuesReady,
+    validate, setInput, preview,
+} = useFormulaPreview(props);
 const input = ref(null);
 const search = ref('');
 const fleetIndicators = computed(() => props.indicators.filter(item => item.scopes.includes('fleet')));
@@ -118,7 +123,13 @@ async function insertIndicator(id) {
             <button type="button" class="formula-button" data-reset-formula :disabled="locked" @click="emit('reset')">
                 {{ labels.reset }}
             </button>
+            <button type="button" class="formula-button" data-validate-formula
+                :disabled="locked || Boolean(pending) || !formula.trim()" @click="validate">
+                {{ pending === 'validate' ? labels.validating : labels.validate }}
+            </button>
         </div>
+        <p v-if="error" data-formula-error class="formula-error" role="alert">{{ error }}</p>
+        <p v-if="validated" class="valid-formula" role="status">{{ labels.valid }}</p>
         <details class="formula-help">
             <summary>{{ labels.syntax }}</summary>
             <p>{{ labels.operators }}</p>
@@ -155,6 +166,33 @@ async function insertIndicator(id) {
                 </article>
             </div>
         </details>
+        <section class="preview-panel">
+            <strong>{{ labels.previewTitle }}</strong>
+            <p class="hint">{{ labels.testOnly }}</p>
+            <p v-if="!validated" class="hint">{{ labels.validateFirst }}</p>
+            <template v-else>
+                <label v-for="indicator in requiredIndicators" :key="indicator.id" class="test-field">
+                    <span><code>{{ indicator.id }}</code> ({{ indicator.unit }})</span>
+                    <input type="number" min="0" :step="indicator.isCount ? '1' : 'any'"
+                        :data-test-indicator="indicator.id"
+                        :aria-label="labels.testValue + ': ' + indicator.id"
+                        :value="inputs[indicator.id]" :disabled="locked"
+                        @input="setInput(indicator.id, $event.target.value)" />
+                </label>
+                <p v-if="!requiredIndicators.length" class="hint">{{ labels.constantFormula }}</p>
+                <p v-else-if="!valuesReady" class="hint">{{ labels.valueHelp }}</p>
+                <div class="formula-actions">
+                    <button type="button" class="formula-button preview-button" data-preview-formula
+                        :disabled="locked || Boolean(pending) || !valuesReady" @click="preview">
+                        {{ pending === 'preview' ? labels.calculating : labels.calculate }}
+                    </button>
+                    <div v-if="score !== null" class="preview-result" role="status">
+                        {{ labels.testScore }}
+                        <strong data-preview-score>{{ score.toLocaleString(language, { maximumFractionDigits: 2 }) }} / 100</strong>
+                    </div>
+                </div>
+            </template>
+        </section>
     </div>
 </template>
 
@@ -190,4 +228,12 @@ button:focus-visible, textarea:focus-visible, input:focus-visible, summary:focus
 .indicator-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px; }
 .indicator p { margin: 4px 0 0; }
 .indicator-source { color: #475569; font-size: .8rem; }
+.formula-error { color: #a12525; margin: 0; overflow-wrap: anywhere; }
+.valid-formula { color: #17653a; margin: 0; }
+.preview-panel { display: grid; gap: 8px; border-top: 1px solid #d5dce3; padding-top: 8px; }
+.test-field { display: grid; gap: 4px; }
+.test-field input { border: 1px solid #aeb9c4; border-radius: 4px; padding: 6px; background: white; width: 100%; }
+.preview-button:not(:disabled) { background: #07599e; color: white; }
+.preview-result { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; color: #17653a; }
+.preview-result strong { font-size: 1.15rem; }
 </style>
