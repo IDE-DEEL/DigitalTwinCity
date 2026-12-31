@@ -1,11 +1,13 @@
 <script setup>
 import { computed } from 'vue';
 import { stakeholderResultLabels, formatResultDate, formatResultNumber } from '../../constants/stakeholderResultLabels.js';
+import { criterionText } from '../../constants/stakeholderLabels.js';
 import { runHistoryLabels } from '../../constants/runHistoryLabels.js';
 
 const props = defineProps({
     selection: { type: Object, required: true },
     language: { type: String, default: 'nl' },
+    catalogue: { type: Object, default: null },
 });
 const labels = computed(() => stakeholderResultLabels(props.language));
 const history = computed(() => runHistoryLabels(props.language));
@@ -13,6 +15,14 @@ const run = computed(() => props.selection.run);
 const assessment = computed(() => props.selection.assessment);
 const definition = computed(() => assessment.value?.definition);
 const criteria = computed(() => Array.isArray(assessment.value?.result?.criteria) ? assessment.value.result.criteria.filter(Boolean) : []);
+const matchingCatalogue = computed(() => props.catalogue?.catalogueVersion === definition.value?.catalogueVersion ? props.catalogue : null);
+const criterionName = id => {
+    const item = matchingCatalogue.value?.criteria?.find(item => item.id === id);
+    return item ? criterionText(item, props.language).label : id;
+};
+const indicator = id => matchingCatalogue.value?.indicators?.find(item => item.id === id);
+const usedValues = criterion => criterion.indicatorValues && typeof criterion.indicatorValues === 'object'
+    && !Array.isArray(criterion.indicatorValues) ? Object.entries(criterion.indicatorValues) : null;
 const isScore = value => Number.isFinite(value) && value >= 0 && value <= 100;
 const total = computed(() => isScore(assessment.value?.result?.total) ? assessment.value.result.total : null);
 const number = value => formatResultNumber(value, props.language);
@@ -41,14 +51,36 @@ const score = value => isScore(value) ? number(value) + ' / 100' : labels.value.
             <div><dt>{{ history.id }}</dt><dd>{{ run.runId }}</dd></div>
             <div><dt>{{ labels.assessmentId }}</dt><dd>{{ assessment.assessmentId }}</dd></div>
         </dl>
+        <p>{{ labels.historical }} · {{ labels.catalogue }} {{ definition?.catalogueVersion ?? labels.unavailable }}</p>
+        <p v-if="catalogue && !matchingCatalogue" role="status" class="warning">{{ labels.versionError }}</p>
         <h4>{{ labels.details }}</h4>
         <section v-for="(criterion, index) in criteria" :key="index" class="criterion-detail">
             <header>
-                <h5>{{ criterion.criterion }}</h5>
+                <h5>{{ criterionName(criterion.criterion) }}</h5>
                 <strong>{{ score(criterion.score) }}</strong>
             </header>
             <dl class="facts">
+                <div><dt>{{ labels.value }}</dt><dd>{{ criterion.value ?? labels.unavailable }}</dd></div>
+                <div><dt>{{ history.weight }}</dt><dd>{{ number(criterion.weight) }}</dd></div>
+                <div><dt>{{ history.relative }}</dt><dd>{{ Number.isFinite(criterion.normalizedWeight) ? number(criterion.normalizedWeight * 100) + '%' : labels.unavailable }}</dd></div>
                 <div><dt>{{ history.contribution }}</dt><dd>{{ number(criterion.contribution) }}</dd></div>
+            </dl>
+            <dl class="explanation">
+                <dt>{{ history.formula }}</dt>
+                <dd><code>{{ criterion.formula || labels.unavailable }}</code></dd>
+                <dt>{{ history.values }}</dt>
+                <dd v-if="!usedValues(criterion)">{{ labels.unavailable }}</dd>
+                <dd v-else-if="!usedValues(criterion).length">{{ history.constant }}</dd>
+                <dd v-else>
+                    <ul>
+                        <li v-for="[id, value] in usedValues(criterion)" :key="id">
+                            <span>{{ indicator(id)?.label ?? id }} <code v-if="indicator(id)">({{ id }})</code></span>
+                            <strong>{{ number(value) }} <small>{{ indicator(id)?.unit ?? labels.unitUnknown }}</small></strong>
+                        </li>
+                    </ul>
+                </dd>
+                <dt>{{ history.why }}</dt>
+                <dd>{{ criterion.why || labels.unavailable }}</dd>
             </dl>
         </section>
     </article>
@@ -68,4 +100,10 @@ dd { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; font-size: .875r
 .criterion-detail { border: 1px solid #d5dce3; border-radius: 5px; padding: 12px; display: grid; gap: 8px; background: white; }
 .criterion-detail header { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
 .criterion-detail header strong { color: #07599e; }
+.explanation { display: grid; gap: 4px; margin: 0; }
+.explanation dt:not(:first-child) { margin-top: 6px; }
+.explanation code { overflow-wrap: anywhere; font-size: .85rem; }
+.explanation ul { list-style: none; padding: 0; margin: 0; }
+.explanation li { display: flex; justify-content: space-between; gap: 6px; flex-wrap: wrap; border-bottom: 1px solid #eef2f5; padding: 4px 0; }
+.warning { color: #86560f; }
 </style>

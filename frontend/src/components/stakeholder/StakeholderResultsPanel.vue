@@ -2,6 +2,7 @@
 import { computed, onMounted, onBeforeUnmount, ref } from 'vue';
 import AssessmentPicker from './AssessmentPicker.vue';
 import StakeholderAssessmentDetail from './StakeholderAssessmentDetail.vue';
+import { fetchStakeholderCatalogue } from '../../logic/stakeholder/stakeholderConfigApi.js';
 import { fetchSavedRuns } from '../../logic/stakeholder/runHistoryApi.js';
 import { stakeholderResultLabels } from '../../constants/stakeholderResultLabels.js';
 import { runHistoryLabels } from '../../constants/runHistoryLabels.js';
@@ -14,6 +15,27 @@ const loading = ref(false);
 const error = ref('');
 const left = ref(null);
 let request = 0;
+let catalogueRequest = 0;
+const catalogue = ref(null);
+const catalogueError = ref(false);
+const catalogueLoading = ref(false);
+
+async function loadCatalogue() {
+    const current = ++catalogueRequest;
+    catalogueLoading.value = true;
+    catalogueError.value = false;
+    catalogue.value = null;
+    try {
+        const data = await fetchStakeholderCatalogue();
+        if (!Number.isInteger(data?.catalogueVersion) || !Array.isArray(data.indicators)
+            || !Array.isArray(data.criteria)) throw new Error('Invalid catalogue.');
+        if (current === catalogueRequest) catalogue.value = data;
+    } catch {
+        if (current === catalogueRequest) catalogueError.value = true;
+    } finally {
+        if (current === catalogueRequest) catalogueLoading.value = false;
+    }
+}
 
 async function refresh() {
     const current = ++request;
@@ -31,8 +53,8 @@ async function refresh() {
     }
 }
 
-onMounted(refresh);
-onBeforeUnmount(() => { ++request; });
+onMounted(() => { refresh(); loadCatalogue(); });
+onBeforeUnmount(() => { ++request; ++catalogueRequest; });
 </script>
 
 <template>
@@ -42,12 +64,15 @@ onBeforeUnmount(() => { ++request; });
             <button type="button" :disabled="loading" @click="refresh">{{ history.refresh }}</button>
         </header>
         <p class="intro">{{ labels.intro }}</p>
+        <div v-if="catalogueError" role="alert" class="error">
+            {{ labels.catalogueError }} <button type="button" @click="loadCatalogue">{{ labels.retry }}</button>
+        </div>
         <p v-if="loading" role="status">{{ history.loading }}</p>
         <p v-else-if="error" role="alert" class="error">{{ labels.listError }} {{ error }}</p>
         <p v-else-if="!runs.length">{{ labels.empty }}</p>
         <template v-else>
             <AssessmentPicker :runs="runs" :language="language" id-prefix="result-a" @selection="left = $event" />
-            <StakeholderAssessmentDetail v-if="left" :selection="left" :language="language" />
+            <StakeholderAssessmentDetail v-if="left" :selection="left" :language="language" :catalogue="catalogue" />
         </template>
     </section>
 </template>
