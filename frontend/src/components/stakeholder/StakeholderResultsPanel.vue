@@ -1,6 +1,7 @@
 <script setup>
 import { computed, onMounted, onBeforeUnmount, ref } from 'vue';
 import AssessmentPicker from './AssessmentPicker.vue';
+import StakeholderAssessmentDetail from './StakeholderAssessmentDetail.vue';
 import { fetchSavedRuns } from '../../logic/stakeholder/runHistoryApi.js';
 import { stakeholderResultLabels } from '../../constants/stakeholderResultLabels.js';
 import { runHistoryLabels } from '../../constants/runHistoryLabels.js';
@@ -46,7 +47,7 @@ onBeforeUnmount(() => { ++request; });
         <p v-else-if="!runs.length">{{ labels.empty }}</p>
         <template v-else>
             <AssessmentPicker :runs="runs" :language="language" id-prefix="result-a" @selection="left = $event" />
-            <p v-if="left">{{ left.assessment.definition?.stakeholder }} · {{ left.assessment.result?.total }}</p>
+            <StakeholderAssessmentDetail v-if="left" :selection="left" :language="language" />
         </template>
     </section>
 </template>
