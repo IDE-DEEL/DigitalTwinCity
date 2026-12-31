@@ -1,9 +1,13 @@
 <script setup>
-import { onMounted, onBeforeUnmount } from 'vue';
+import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue';
 import { useLanguageStore } from '../../stores/index.js';
 import { BaseButton } from '../CustomComponents.js';
 
+import { stakeholderResultLabels } from '../../constants/stakeholderResultLabels.js';
+
 const langStore = useLanguageStore();
+const labels = computed(() => stakeholderResultLabels(langStore.currentLanguage));
+const selectedView = ref('legacy');
 
 const props = defineProps({
     isOpen: {
@@ -17,6 +21,9 @@ const props = defineProps({
 });
 
 const emit = defineEmits(['close']);
+watch(() => props.isOpen, (open) => {
+    if (!open) selectedView.value = 'legacy';
+});
 
 const closeModal = () => {
     emit('close');
@@ -39,7 +46,7 @@ onBeforeUnmount(() => {
 
 <template>
     <div v-if="isOpen" @click.self="closeModal" class="modal-overlay">
-        <div class="modal-content">
+        <div class="modal-content" :class="{ 'stakeholder-wide': $slots['stakeholder-results'] && selectedView === 'stakeholders' }">
             <!-- Header -->
             <div class="modal-header">
                 <h2 class="modal-title">{{ langStore.getLabel('statsModal.simTitle') }}</h2>
@@ -51,6 +58,11 @@ onBeforeUnmount(() => {
                 </BaseButton>
             </div>
 
+            <nav v-if="$slots['stakeholder-results']" class="result-tabs" :aria-label="labels.title">
+                <button type="button" :aria-pressed="selectedView === 'legacy'" @click="selectedView = 'legacy'">{{ labels.legacy }}</button>
+                <button type="button" :aria-pressed="selectedView === 'stakeholders'" @click="selectedView = 'stakeholders'">{{ labels.title }}</button>
+            </nav>
+            <div v-show="selectedView === 'legacy' || !$slots['stakeholder-results']">
             <!-- Concerns Statistics -->
             <slot name="concerns-statistics"></slot>
 
@@ -58,6 +70,8 @@ onBeforeUnmount(() => {
 
             <!-- Run Statistics -->
             <slot name="run-statistics"></slot>
+            </div>
+            <slot v-if="selectedView === 'stakeholders'" name="stakeholder-results"></slot>
         </div>
     </div>
 </template>
@@ -90,6 +104,11 @@ onBeforeUnmount(() => {
     max-height: 95vh;
     overflow: auto;
 }
+
+.stakeholder-wide { max-width: 76rem; }
+.result-tabs { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 24px; border-bottom: 1px solid #d5dce3; }
+.result-tabs button { padding: 8px 12px; border-radius: 4px; border: 1px solid #b6c4d2; color: #07599e; background: white; }
+.result-tabs button[aria-pressed="true"] { background: #07599e; color: white; }
 
 .modal-header {
     position: sticky;

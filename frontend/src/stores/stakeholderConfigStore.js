@@ -189,8 +189,11 @@ export const useStakeholderConfigStore = defineStore('stakeholderConfig', () => 
 
     function getConfirmedDefinitions() {
         // Callers for later scoring receive copies, not references to mutable drafts.
+        // Track the reactive key list so computed callers update when a role
+        // is confirmed or invalidated. Object.hasOwn alone does not track it.
+        const ids = new Set(confirmedIds.value);
         return copy(catalogue.value?.roles
-            .filter(role => Object.hasOwn(confirmed.value, role.id))
+            .filter(role => ids.has(role.id))
             .map(role => confirmed.value[role.id]) ?? []);
     }
 
