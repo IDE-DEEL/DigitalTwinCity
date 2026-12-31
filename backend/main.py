@@ -18,6 +18,7 @@ from backend.api.v1 import car_commands_api, car_logs_api, track_segment_api
 from backend.vehicle_control.service import start_mqtt_client, stop_mqtt_client, check_car_connection_timeouts
 from backend.data.db.database import Base, engine
 from backend.domain import track_segment, car_commands, car_logs # noqa: F401
+from backend.domain import run_history  # noqa: F401
 from backend.digital_sim.controller.v1 import digital_sim_api
 
 
