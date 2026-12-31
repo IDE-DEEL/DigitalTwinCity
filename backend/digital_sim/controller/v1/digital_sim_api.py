@@ -9,6 +9,8 @@ from pydantic import ValidationError
 
 from backend.digital_sim.service.simulation_service import SimulationService, SimulationExportError
 from backend.digital_sim.constants import UPDATES_PER_SECOND
+from backend.digital_sim.service.run_recorder import RunRecorder
+from backend.services.run_history_access import websocket_owner
 from backend.digital_sim.utils.sim_speed_util import get_steps_multiplier
 from backend.digital_sim.controller.v1.simulation_validator import (
     SimulationStartPayload,
@@ -33,6 +35,8 @@ async def websocket_simulation_endpoint(websocket: WebSocket):
     simulation_service = SimulationService()
     simulation_service.is_paused = False
     simulation_task = None
+    recorder = None
+    disconnect_status = "disconnected"
     simulation_config = {"steps_multiplier": 1}
 
     try:
@@ -57,7 +61,11 @@ async def websocket_simulation_endpoint(websocket: WebSocket):
                         parameters = SimulationStartPayload(**raw_parameters)
                         params_dict = parameters.model_dump()
 
+                        # Bind history to the signed session, not to the start payload.
+                        owner = await asyncio.to_thread(websocket_owner, websocket)
+
                         # Stop any previous loop before creating a new model.
+                        _halt_simulation(simulation_service)
                         if simulation_task and not simulation_task.done():
                             simulation_task.cancel()
                             try:
@@ -65,7 +73,14 @@ async def websocket_simulation_endpoint(websocket: WebSocket):
                             except asyncio.CancelledError:
                                 pass
 
+                        if recorder is not None:
+                            storage = await recorder.finish(simulation_service, "replaced")
+                            if storage and storage["status"] == "error":
+                                await _send_error(websocket, "history_storage_error", "Previous run could not be saved")
+
+                        recorder = None
                         result = simulation_service.start_simulation(params_dict)
+                        recorder = RunRecorder(owner, parameters.scenario.name, parameters.demoMode)
                         simulation_service.is_paused = False
 
                         simulation_speed = parameters.simulationSpeed
@@ -83,6 +98,7 @@ async def websocket_simulation_endpoint(websocket: WebSocket):
                                 websocket,
                                 simulation_service,
                                 simulation_config,
+                                recorder,
                             )
                         )
 
@@ -101,8 +117,7 @@ async def websocket_simulation_endpoint(websocket: WebSocket):
                         })
 
                 case "stop":
-                    result = simulation_service.stop_simulation()
-                    simulation_service.is_paused = False
+                    _halt_simulation(simulation_service)
 
                     if simulation_task and not simulation_task.done():
                         simulation_task.cancel()
@@ -111,6 +126,10 @@ async def websocket_simulation_endpoint(websocket: WebSocket):
                         except asyncio.CancelledError:
                             pass
 
+                    storage = await recorder.finish(simulation_service, "stopped") if recorder else None
+                    result = simulation_service.stop_simulation()
+                    if storage is not None:
+                        result["runStorage"] = storage
                     await websocket.send_json({
                         "command": "simulation_stopped",
                         "result": result,
@@ -252,6 +271,7 @@ async def websocket_simulation_endpoint(websocket: WebSocket):
     except WebSocketDisconnect:
         pass
     except Exception as error:
+        disconnect_status = "failed"
         log_unexpected_error(logger, "Simulation command handling failed", error)
         _halt_simulation(simulation_service)
         await _send_error(websocket, "internal_error", "Simulation command could not be processed")
@@ -264,6 +284,8 @@ async def websocket_simulation_endpoint(websocket: WebSocket):
                 await simulation_task
             except asyncio.CancelledError:
                 pass
+        if recorder is not None:
+            await recorder.finish(simulation_service, disconnect_status)
         simulation_service.dispose()
 
 
@@ -286,6 +308,7 @@ async def _run_simulation_loop(
     websocket: WebSocket,
     simulation_service: SimulationService,
     simulation_config: dict,
+    recorder: RunRecorder | None = None,
 ):
     """
     Advance the simulation and send updates to the WebSocket client.
@@ -319,6 +342,12 @@ async def _run_simulation_loop(
                 try:
                     status = step_result.get("status")
 
+                    if recorder is not None and status in ("simulation_deadlocked", "simulation_completed"):
+                        terminal_status = "completed" if status == "simulation_completed" else "deadlocked"
+                        storage = await recorder.finish(simulation_service, terminal_status)
+                        if storage is not None:
+                            step_result["runStorage"] = storage
+
                     if status == "simulation_deadlocked":
                         await websocket.send_json({
                             "command": "simulation_deadlocked",
@@ -343,10 +372,14 @@ async def _run_simulation_loop(
 
                 except WebSocketDisconnect:
                     _halt_simulation(simulation_service)
+                    if recorder is not None:
+                        await recorder.finish(simulation_service, "disconnected")
                     break
                 except Exception as error:
                     log_unexpected_error(logger, "Simulation update could not be sent", error)
                     _halt_simulation(simulation_service)
+                    if recorder is not None:
+                        await recorder.finish(simulation_service, "disconnected")
                     break
 
             if simulation_service.is_running:
@@ -358,4 +391,6 @@ async def _run_simulation_loop(
     except Exception as error:
         log_unexpected_error(logger, "Simulation step failed", error)
         _halt_simulation(simulation_service)
+        if recorder is not None:
+            await recorder.finish(simulation_service, "failed")
         await _send_error(websocket, "simulation_error", "Simulation stopped because a step failed")
