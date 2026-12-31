@@ -1,19 +1,22 @@
 <script setup>
 import { computed } from 'vue';
+import StakeholderFormulaEditor from './StakeholderFormulaEditor.vue';
 import {
     criterionText, stakeholderLabels, translatedText,
 } from '../../constants/stakeholderLabels.js';
 
 const props = defineProps({
+    indicators: { type: Array, required: true },
     catalogue: { type: Array, required: true },
     selected: { type: Array, required: true },
     language: { type: String, default: 'nl' },
     locked: { type: Boolean, default: false },
     examples: { type: Object, default: () => ({}) },
+    formulaError: { type: Object, default: null },
     errors: { type: Object, default: () => ({}) },
     shares: { type: Object, default: () => ({}) },
 });
-const emit = defineEmits(['add', 'remove', 'weight', 'why']);
+const emit = defineEmits(['add', 'remove', 'weight', 'why', 'formula', 'reset-formula']);
 const labels = computed(() => stakeholderLabels(props.language));
 const byId = computed(() => Object.fromEntries(props.catalogue.map(item => [item.id, item])));
 const available = computed(() => {
@@ -52,17 +55,27 @@ const formatShare = id => Number.isFinite(props.shares[id])
             </div>
             <p class="value-tag">{{ labels.value }}: <code>{{ byId[item.criterion]?.value ?? item.value }}</code></p>
             <div class="formula">
-                <strong>{{ labels.formula }}</strong>
-                <code>{{ item.formula }}</code>
+                <StakeholderFormulaEditor
+                    :formula="item.formula"
+                    :indicators="indicators"
+                    :criterion-label="textFor(item.criterion).label"
+                    :language="language"
+                    :locked="locked"
+                    @update:formula="value => emit('formula', item.criterion, value)"
+                    @reset="emit('reset-formula', item.criterion)"
+                />
                 <span v-if="errors[item.criterion]?.formula" class="field-error" role="alert">
                     {{ labels[errors[item.criterion].formula] }}
+                </span>
+                <span v-if="formulaError?.criterion === item.criterion" class="field-error" role="alert">
+                    {{ formulaError.message }}
                 </span>
             </div>
             <div class="weight-row">
                 <label class="weight-field">
                     <span>{{ labels.weight }}</span>
                     <input
-                        type="number" min="0" step="any"
+                        data-weight type="number" min="0" step="any"
                         :aria-label="labels.weight + ': ' + textFor(item.criterion).label"
                         :aria-invalid="Boolean(errors[item.criterion]?.weight)"
                         :aria-describedby="errors[item.criterion]?.weight ? 'weight-error-' + item.criterion : undefined"
@@ -89,6 +102,7 @@ const formatShare = id => Number.isFinite(props.shares[id])
             <label class="why-field">
                 <span>{{ labels.why }}</span>
                 <textarea
+                    data-justification
                     rows="2"
                     :aria-label="labels.why + ': ' + textFor(item.criterion).label"
                     :aria-invalid="Boolean(errors[item.criterion]?.why)"
@@ -159,7 +173,6 @@ h4 { font-weight: 700; color: #172f46; margin: 0; }
     border-radius: var(--rounded-sm, 4px);
     padding: 10px;
 }
-.formula code { white-space: pre-wrap; overflow-wrap: anywhere; }
 .remove-button, .add-button {
     border: 1px solid currentColor;
     border-radius: 4px;

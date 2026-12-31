@@ -264,3 +264,5 @@ Handmatige controle in het dashboard:
 Permanente opslag, het wijzigen van de formule zelf (ME-14),
 resultaatvergelijking, import/export en het meenemen van de nieuwe
 definities in de simulatieresultaten vallen buiten ME-13.
+
+Het gebruik van de formule-editor en testpreview is gedocumenteerd in [Zelf criteriumformules schrijven en testen (ME-14)](Stakeholder-formules-schrijven.md).

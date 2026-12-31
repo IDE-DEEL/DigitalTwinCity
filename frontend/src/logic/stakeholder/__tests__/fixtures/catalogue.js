@@ -24,7 +24,17 @@ export function makeCatalogue() {
         schemaVersion: 1,
         catalogueVersion: 1,
         criteria: criteria.map(item => ({ ...item })),
-        indicators: [],
+        indicators: [
+            { id: 'lane_departures_school_zone', label: 'School-zone lane departures', unit: 'events',
+                description: 'Lane departures near a school.', sourceVariables: ['CarAgent.zone_tracker.lane_departures_school_zone'],
+                scopes: ['fleet', 'car'], isCount: true },
+            { id: 'lane_departures', label: 'Lane departures', unit: 'events',
+                description: 'Separate lane departures.', sourceVariables: ['CarAgent.lane_departure_count'],
+                scopes: ['fleet', 'car'], isCount: true },
+            { id: 'km_total', label: 'Distance travelled', unit: 'km',
+                description: 'Total distance travelled by the vehicles.', sourceVariables: ['CarAgent.distance_travelled_km'],
+                scopes: ['fleet', 'car'], isCount: false },
+        ],
         criterionDefaults: Object.fromEntries(Object.entries(starters).map(([id, definition]) => [
             id, { definition: { ...definition }, exampleWhy: { nl: definition.why, en: definition.why } },
         ])),

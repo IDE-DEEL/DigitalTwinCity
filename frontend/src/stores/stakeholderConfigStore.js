@@ -7,7 +7,7 @@ const learnerCriterion = definition => ({ ...copy(definition), why: '' });
 
 function checkCatalogue(data) {
     if (!data || !Array.isArray(data.roles) || !data.roles.length
-        || !Array.isArray(data.criteria) || !data.criterionDefaults
+        || !Array.isArray(data.indicators) || !Array.isArray(data.criteria) || !data.criterionDefaults
         || !Number.isInteger(data.schemaVersion) || !Number.isInteger(data.catalogueVersion)) {
         throw new Error('Invalid stakeholder catalogue response.');
     }
@@ -39,6 +39,7 @@ export const useStakeholderConfigStore = defineStore('stakeholderConfig', () => 
     const confirmed = ref({});
     const pending = ref({});
     const errors = ref({});
+    const formulaErrors = ref({});
     const loading = ref(false);
     const loadError = ref('');
     const requests = new Map();
@@ -57,6 +58,7 @@ export const useStakeholderConfigStore = defineStore('stakeholderConfig', () => 
     ));
     const currentPending = computed(() => Boolean(pending.value[selectedRoleId.value]));
     const currentError = computed(() => errors.value[selectedRoleId.value] ?? '');
+    const currentFormulaError = computed(() => formulaErrors.value[selectedRoleId.value] ?? null);
 
     function initialize(data) {
         if (catalogue.value) return;
@@ -104,6 +106,7 @@ export const useStakeholderConfigStore = defineStore('stakeholderConfig', () => 
         delete pending.value[id];
         delete confirmed.value[id];
         delete errors.value[id];
+        delete formulaErrors.value[id];
     }
 
     function addCriterion(id) {
@@ -128,11 +131,21 @@ export const useStakeholderConfigStore = defineStore('stakeholderConfig', () => 
 
     function updateCriterion(id, field, value) {
         const criterion = selectedDraft.value?.criteria.find(item => item.criterion === id);
-        if (!criterion || !['weight', 'why'].includes(field)) return false;
+        if (!criterion || !['weight', 'why', 'formula'].includes(field)) return false;
+        if (field === 'formula' && typeof value !== 'string') return false;
         if (Object.is(criterion[field], value)) return true;
         invalidate(selectedRoleId.value);
         criterion[field] = value;
+        // A justification for the previous formula is not a justification of new bounds.
+        if (field === 'formula') criterion.why = '';
         return true;
+    }
+
+    function resetFormula(id) {
+        const role = selectedRole.value;
+        const starter = role?.definition.criteria.find(item => item.criterion === id)
+            ?? catalogue.value?.criterionDefaults[id]?.definition;
+        return Boolean(starter && updateCriterion(id, 'formula', starter.formula));
     }
 
     function resetRole() {
@@ -151,6 +164,7 @@ export const useStakeholderConfigStore = defineStore('stakeholderConfig', () => 
         requests.set(id, token);
         pending.value[id] = true;
         delete errors.value[id];
+        delete formulaErrors.value[id];
         try {
             // The client must receive a successful backend validation response.
             await validate(copy(snapshot));
@@ -158,7 +172,12 @@ export const useStakeholderConfigStore = defineStore('stakeholderConfig', () => 
             confirmed.value[id] = snapshot;
             return true;
         } catch (error) {
-            if (requests.get(id) === token) errors.value[id] = error?.message || 'Validation failed.';
+            if (requests.get(id) === token) {
+                errors.value[id] = error?.message || 'Validation failed.';
+                if (error?.code === 'invalid_formula' && typeof error.criterion === 'string') {
+                    formulaErrors.value[id] = { criterion: error.criterion, message: errors.value[id] };
+                }
+            }
             return false;
         } finally {
             if (requests.get(id) === token) {
@@ -188,15 +207,16 @@ export const useStakeholderConfigStore = defineStore('stakeholderConfig', () => 
         drafts.value = {};
         confirmed.value = {};
         errors.value = {};
+        formulaErrors.value = {};
         loading.value = false;
         loadError.value = '';
     }
 
     return {
         catalogue, selectedRoleId, selectedRole, selectedDraft, drafts, confirmedIds,
-        currentValidation, currentShares, currentExamples, currentPending, currentError,
+        currentValidation, currentShares, currentExamples, currentPending, currentError, currentFormulaError,
         loading, loadError, initialize, loadCatalogue, selectRole, addCriterion,
-        removeCriterion, updateCriterion, resetRole, confirmRole, getConfirmedDefinitions,
+        removeCriterion, updateCriterion, resetFormula, resetRole, confirmRole, getConfirmedDefinitions,
         cancelValidations, clearSession,
     };
 });
