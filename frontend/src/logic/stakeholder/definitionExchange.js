@@ -32,8 +32,11 @@ export function definitionDocument(definition) {
 }
 
 export function serializeDefinition(definition) {
-    const json = JSON.stringify(definitionDocument(definition), null, 2) + '\n';
-    if (new TextEncoder().encode(json).length > MAX_DEFINITION_BYTES) {
+    const document = definitionDocument(definition);
+    const encoder = new TextEncoder();
+    let json = JSON.stringify(document, null, 2) + '\n';
+    if (encoder.encode(json).length > MAX_DEFINITION_BYTES) json = JSON.stringify(document);
+    if (encoder.encode(json).length > MAX_DEFINITION_BYTES) {
         throw new Error('Definition file exceeds 64 KiB.');
     }
     return json;

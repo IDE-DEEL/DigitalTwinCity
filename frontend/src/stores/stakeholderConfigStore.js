@@ -1,5 +1,6 @@
 import { computed, ref } from 'vue';
 import { defineStore } from 'pinia';
+import { definitionDocument } from '../logic/stakeholder/definitionExchange.js';
 import { relativeWeights, validateStakeholderDraft } from '../logic/stakeholder/configuration.js';
 
 const copy = value => JSON.parse(JSON.stringify(value));
@@ -196,6 +197,32 @@ export const useStakeholderConfigStore = defineStore('stakeholderConfig', () => 
         }
     }
 
+    function importedRoleId(definition) {
+        try {
+            const snapshot = definitionDocument(definition);
+            if (!catalogue.value || snapshot.schemaVersion !== catalogue.value.schemaVersion
+                || snapshot.catalogueVersion !== catalogue.value.catalogueVersion
+                || !validateStakeholderDraft(snapshot, catalogue.value.criteria).valid) return null;
+            return catalogue.value.roles.find(role =>
+                role.definition.stakeholder === snapshot.stakeholder)?.id ?? null;
+        } catch {
+            return null;
+        }
+    }
+
+    function applyValidatedDefinition(definition) {
+        // Only called after backend validation and explicit learner acceptance.
+        // Clone before editing; the imported snapshot must remain independent.
+        const id = importedRoleId(definition);
+        if (!id) return false;
+        const snapshot = definitionDocument(definition);
+        invalidate(id);
+        drafts.value[id] = copy(snapshot);
+        confirmed.value[id] = copy(snapshot);
+        selectedRoleId.value = id;
+        return true;
+    }
+
     function getConfirmedDefinitions() {
         // Callers for later scoring receive copies, not references to mutable drafts.
         // Track the reactive key list so computed callers update when a role
@@ -229,6 +256,6 @@ export const useStakeholderConfigStore = defineStore('stakeholderConfig', () => 
         currentValidation, currentShares, currentExamples, currentPending, currentError, currentFormulaError,
         loading, loadError, initialize, loadCatalogue, selectRole, addCriterion,
         removeCriterion, updateCriterion, updateMetadata, resetFormula, resetRole, confirmRole, getConfirmedDefinitions,
-        cancelValidations, clearSession,
+        importedRoleId, applyValidatedDefinition, cancelValidations, clearSession,
     };
 });
