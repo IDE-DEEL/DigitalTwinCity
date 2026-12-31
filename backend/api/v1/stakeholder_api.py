@@ -2,10 +2,11 @@
 
 from typing import Any
 
-from fastapi import APIRouter, Body, HTTPException
+from fastapi import APIRouter, Body, HTTPException, Request
 
 from backend.score.stakeholder.catalogue import CRITERION_CATALOGUE
 from backend.score.stakeholder.definitions import StakeholderRole
+from backend.score.stakeholder.exchange import MAX_DEFINITION_BYTES, read_definition_document
 from backend.score.stakeholder.formula_engine import (
     FormulaError,
     MissingIndicatorError,
@@ -51,6 +52,49 @@ def validate_stakeholder_definition(payload: Any = Body(...)) -> dict:
 
     # No server-side configuration is stored or linked to an active simulation.
     return {"valid": True, "definition": role.to_dict()}
+
+
+@router.post("/imports/validate")
+async def validate_imported_definition(request: Request) -> dict:
+    """Validate a bounded raw JSON file without changing any saved state."""
+    if request.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/json":
+        raise HTTPException(status_code=415, detail={
+            "code": "invalid_content_type", "message": "Use application/json.",
+        })
+
+    def too_large() -> HTTPException:
+        return HTTPException(status_code=413, detail={
+            "code": "file_too_large", "message": "Definition file exceeds 64 KiB.",
+        })
+
+    # Check the announced size and count actual streamed bytes independently.
+    length = request.headers.get("content-length")
+    if length is not None:
+        try:
+            if int(length) < 0:
+                raise ValueError
+            if int(length) > MAX_DEFINITION_BYTES:
+                raise too_large()
+        except ValueError:
+            raise HTTPException(status_code=400, detail={
+                "code": "invalid_content_length", "message": "Invalid content length.",
+            }) from None
+    content = bytearray()
+    async for chunk in request.stream():
+        if len(content) + len(chunk) > MAX_DEFINITION_BYTES:
+            raise too_large()
+        content.extend(chunk)
+    try:
+        definition = read_definition_document(bytes(content))
+    except StakeholderCalculationError as error:
+        raise HTTPException(status_code=422, detail={
+            "code": "invalid_formula", "criterion": error.criterion, "message": str(error),
+        }) from None
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail={
+            "code": "invalid_definition_file", "message": str(error),
+        }) from None
+    return {"valid": True, "definition": definition}
 
 
 def _formula_payload(payload: Any, *, preview: bool = False) -> str:

@@ -40,7 +40,7 @@ const labels = {
         validationError: 'De backend kon de configuratie niet bevestigen.',
         locked: 'Tijdens een actieve of gepauzeerde simulatie kun je de stakeholderconfiguratie niet wijzigen.',
         saved: 'Configuratie door de backend gevalideerd en voor deze pagina opgeslagen.',
-        scope: 'Stakeholderconfiguraties staan los van de bestaande scores. Ze worden voor deze sessie onthouden; een volgende uitbreiding koppelt ze aan de resultaten.',
+        scope: 'Stakeholderconfiguraties staan los van de bestaande scores. Bevestigde configuraties kunnen worden gebruikt voor opgeslagen simulatieruns en worden onthouden voor deze paginasessie.',
     },
     en: {
         title: 'Stakeholder roles',
@@ -83,7 +83,7 @@ const labels = {
         validationError: 'The backend could not confirm the configuration.',
         locked: 'Stakeholder configuration cannot be changed during an active or paused simulation.',
         saved: 'Configuration validated by the backend and saved for this page session.',
-        scope: 'Stakeholder configurations are separate from existing scores. They are kept for this session; a later extension connects them to results.',
+        scope: 'Stakeholder configurations are separate from existing scores. Confirmed configurations can assess saved simulation runs and are retained for this page session.',
     },
 };
 

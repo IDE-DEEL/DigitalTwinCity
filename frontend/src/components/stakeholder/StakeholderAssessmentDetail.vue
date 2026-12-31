@@ -1,5 +1,6 @@
 <script setup>
 import { computed } from 'vue';
+import StakeholderAssessmentExport from './StakeholderAssessmentExport.vue';
 import { validAssessment } from '../../logic/stakeholder/assessmentValidation.js';
 import { stakeholderResultLabels, formatResultDate, formatResultNumber } from '../../constants/stakeholderResultLabels.js';
 import { criterionText } from '../../constants/stakeholderLabels.js';
@@ -59,6 +60,7 @@ const score = value => isScore(value) ? number(value) + ' / 100' : labels.value.
         </dl>
         <p>{{ labels.historical }} · {{ labels.catalogue }} {{ definition?.catalogueVersion ?? labels.unavailable }}</p>
         <p v-if="catalogue && !matchingCatalogue" role="status" class="warning">{{ labels.versionError }}</p>
+        <StakeholderAssessmentExport :selection="selection" :language="language" />
         <h4>{{ labels.details }}</h4>
         <section v-for="(criterion, index) in criteria" :key="index" class="criterion-detail">
             <header>
