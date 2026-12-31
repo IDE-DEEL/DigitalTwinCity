@@ -9,6 +9,8 @@ import { Slider, DropDown, RadioGroup, SimulationTable, WebSocketStatus, RoutePo
 import { ControlPanel, SimulationDisplay, StatisticsModal, HouseLabelsOverlay, VisualizePanel, SimulationRunStats, TripScore, ScoreConfigModal, UsedScoreConfig } from '../AreaComponents.js';
 import { devTileCoordinateOverlay, devLaneDebugOverlay, devHouseDetectionZonesOverlay, devRouteBuilder, devSensorDebugOverlay } from '../../development/DevtoolComponents.js';
 import StakeholderConfigModal from '../stakeholder/StakeholderConfigModal.vue';
+import SavedRunsModal from '../stakeholder/SavedRunsModal.vue';
+import { runHistoryLabels } from '../../constants/runHistoryLabels.js';
 import { useStakeholderConfigStore } from '../../stores/stakeholderConfigStore.js';
 import { stakeholderLabels } from '../../constants/stakeholderLabels.js';
 import '../../assets/MainContent.css';
@@ -39,7 +41,23 @@ const {
 const { getColorForCarAndRoute } = useCarColors();
 const isScoreConfigOpen = ref(false);
 const isStakeholderConfigOpen = ref(false);
+const isSavedRunsOpen = ref(false);
+const selectedRunId = ref('');
+const returnToHistory = ref(false);
 const stakeholderStore = useStakeholderConfigStore();
+const confirmedDefinitions = computed(() => stakeholderStore.getConfirmedDefinitions());
+function configureFromHistory() {
+    isSavedRunsOpen.value = false;
+    returnToHistory.value = true;
+    isStakeholderConfigOpen.value = true;
+}
+function closeStakeholderSettings() {
+    isStakeholderConfigOpen.value = false;
+    if (returnToHistory.value) {
+        returnToHistory.value = false;
+        isSavedRunsOpen.value = true;
+    }
+}
 onBeforeUnmount(() => stakeholderStore.clearSession());
 const scoreConfigLocked = computed(() => stateStore.isStarting || stateStore.isSimulating || stateStore.isPaused || demoEnabled.value);
 function saveScoreWeights(weights, advanced) {
@@ -254,6 +272,9 @@ const toggleSensorDebug = () => {
                 <BaseButton variant="statistics" @click="isStakeholderConfigOpen = true">
                     {{ stakeholderLabels(langStore.currentLanguage).title }}
                 </BaseButton>
+                <BaseButton variant="statistics" @click="isSavedRunsOpen = true">
+                    {{ runHistoryLabels(langStore.currentLanguage).title }}
+                </BaseButton>
                 <!-- <div class="stats-button-container"> -->
                     <BaseButton @click="handleStatsOpen" variant="statistics"> {{ langStore.getLabel('generalStats.title') }} </BaseButton>
                 <!-- </div> -->
@@ -296,7 +317,16 @@ const toggleSensorDebug = () => {
             v-if="isStakeholderConfigOpen"
             :language="langStore.currentLanguage"
             :locked="scoreConfigLocked"
-            @close="isStakeholderConfigOpen = false"
+            @close="closeStakeholderSettings"
+        />
+
+        <SavedRunsModal
+            v-if="isSavedRunsOpen"
+            v-model:selectedRunId="selectedRunId"
+            :definitions="confirmedDefinitions"
+            @configure="configureFromHistory"
+            :language="langStore.currentLanguage"
+            @close="isSavedRunsOpen = false"
         />
 
         <!-- Stats Modal -->

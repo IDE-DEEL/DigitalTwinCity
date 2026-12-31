@@ -12,12 +12,14 @@ from backend.api.v1 import results_api
 from backend.api.v1 import access_codes_api
 from backend.api.v1 import auth_api
 from backend.api.v1 import stakeholder_api
+from backend.api.v1 import run_history_api
 from backend.core.config import settings
 from backend.api.v1 import digital_twin
 from backend.api.v1 import car_commands_api, car_logs_api, track_segment_api
 from backend.vehicle_control.service import start_mqtt_client, stop_mqtt_client, check_car_connection_timeouts
 from backend.data.db.database import Base, engine
 from backend.domain import track_segment, car_commands, car_logs # noqa: F401
+from backend.domain import run_history  # noqa: F401
 from backend.digital_sim.controller.v1 import digital_sim_api
 
 
@@ -90,6 +92,7 @@ app.include_router(results_api.router, prefix=api_v1_prefix)
 app.include_router(access_codes_api.router, prefix=api_v1_prefix)
 app.include_router(auth_api.router, prefix=api_v1_prefix)
 app.include_router(stakeholder_api.router, prefix=api_v1_prefix)
+app.include_router(run_history_api.router, prefix=api_v1_prefix)
 app.include_router(digital_twin.router, prefix=api_v1_prefix)
 app.include_router(car_commands_api.router, prefix=api_v1_prefix)
 app.include_router(car_logs_api.router, prefix=api_v1_prefix)

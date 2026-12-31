@@ -3,6 +3,7 @@ import { ref } from "vue";
 import { useToast } from "vue-toastification";
 import { useLanguageStore } from "./languageStore";
 import { wsUrl } from "../config/api";
+import { runHistoryLabels } from "../constants/runHistoryLabels.js";
 
 const URI = "/api/v1/digital-sim/ws/simulation";
 const WS_URL = wsUrl(URI);
@@ -88,6 +89,13 @@ export const useSimulationWebSocketStore = defineStore("simulationWebSocket", ()
                     return;
                 }
                 const result = data.result;
+
+                // Notify even if a command-specific response callback consumes the final message.
+                if (result?.runStorage?.status === 'error') {
+                    toast.error(runHistoryLabels(languageStore.currentLanguage).storageFailed);
+                } else if (result?.runStorage?.status === 'not_authorized') {
+                    toast.info(runHistoryLabels(languageStore.currentLanguage).notAuthorized);
+                }
 
                 // 1. response handler (request/response)
                 if (responseHandlers[data.command]) {
