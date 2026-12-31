@@ -3,6 +3,7 @@ import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue';
 import BaseButton from '../base/BaseButton.vue';
 import StakeholderRoleSelector from './StakeholderRoleSelector.vue';
 import StakeholderCriteriaEditor from './StakeholderCriteriaEditor.vue';
+import StakeholderDefinitionTransfer from './StakeholderDefinitionTransfer.vue';
 import { useStakeholderConfigStore } from '../../stores/stakeholderConfigStore.js';
 import { stakeholderLabels, translatedText } from '../../constants/stakeholderLabels.js';
 import {
@@ -106,6 +107,7 @@ onBeforeUnmount(() => {
                 <template v-else-if="store.catalogue">
                     <p v-if="locked" class="locked-message" role="status">{{ labels.locked }}</p>
                     <div class="dialog-body">
+                        <StakeholderDefinitionTransfer :language="language" :locked="locked" />
                         <StakeholderRoleSelector
                             :roles="store.catalogue.roles"
                             :selected-id="store.selectedRoleId"

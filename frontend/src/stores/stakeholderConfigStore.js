@@ -141,6 +141,15 @@ export const useStakeholderConfigStore = defineStore('stakeholderConfig', () => 
         return true;
     }
 
+    function updateMetadata(field, value) {
+        const draft = selectedDraft.value;
+        if (!draft || !['author', 'cohort', 'description'].includes(field) || typeof value !== 'string') return false;
+        if (draft[field] === value) return true;
+        invalidate(selectedRoleId.value);
+        draft[field] = value;
+        return true;
+    }
+
     function resetFormula(id) {
         const role = selectedRole.value;
         const starter = role?.definition.criteria.find(item => item.criterion === id)
@@ -219,7 +228,7 @@ export const useStakeholderConfigStore = defineStore('stakeholderConfig', () => 
         catalogue, selectedRoleId, selectedRole, selectedDraft, drafts, confirmedIds,
         currentValidation, currentShares, currentExamples, currentPending, currentError, currentFormulaError,
         loading, loadError, initialize, loadCatalogue, selectRole, addCriterion,
-        removeCriterion, updateCriterion, resetFormula, resetRole, confirmRole, getConfirmedDefinitions,
+        removeCriterion, updateCriterion, updateMetadata, resetFormula, resetRole, confirmRole, getConfirmedDefinitions,
         cancelValidations, clearSession,
     };
 });

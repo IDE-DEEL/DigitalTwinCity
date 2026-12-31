@@ -38,3 +38,24 @@ export function serializeDefinition(definition) {
     }
     return json;
 }
+
+export function downloadJson(json, filename) {
+    const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = filename;
+    try {
+        document.body.appendChild(anchor);
+        anchor.click();
+    } finally {
+        anchor.remove();
+        // Keep the URL alive until the browser has started the download.
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+}
+
+export function jsonFilename(prefix, identifier) {
+    const safe = String(identifier ?? '').replace(/[^a-zA-Z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 100);
+    return prefix + (safe ? '-' + safe : '') + '.json';
+}
