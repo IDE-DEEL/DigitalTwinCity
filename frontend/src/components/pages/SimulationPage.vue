@@ -10,6 +10,7 @@ import { ControlPanel, SimulationDisplay, StatisticsModal, HouseLabelsOverlay, V
 import { devTileCoordinateOverlay, devLaneDebugOverlay, devHouseDetectionZonesOverlay, devRouteBuilder, devSensorDebugOverlay } from '../../development/DevtoolComponents.js';
 import StakeholderConfigModal from '../stakeholder/StakeholderConfigModal.vue';
 import SavedRunsModal from '../stakeholder/SavedRunsModal.vue';
+import StakeholderResultsPanel from '../stakeholder/StakeholderResultsPanel.vue';
 import { runHistoryLabels } from '../../constants/runHistoryLabels.js';
 import { useStakeholderConfigStore } from '../../stores/stakeholderConfigStore.js';
 import { stakeholderLabels } from '../../constants/stakeholderLabels.js';
@@ -344,6 +345,9 @@ const toggleSensorDebug = () => {
                     :simulationStats="stateStore.simulationStats"
                     :exportDataAsCSV="exportDataAsCSV"
                 />
+            </template>
+            <template #stakeholder-results>
+                <StakeholderResultsPanel :language="langStore.currentLanguage" />
             </template>
         </StatisticsModal>
        
