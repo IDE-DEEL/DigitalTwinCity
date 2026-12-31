@@ -132,6 +132,7 @@ onBeforeUnmount(() => {
                             <StakeholderCriteriaEditor
                                 :key="store.selectedRoleId"
                                 :catalogue="store.catalogue.criteria"
+                                :indicators="store.catalogue.indicators"
                                 :selected="store.selectedDraft.criteria"
                                 :examples="store.currentExamples"
                                 :shares="store.currentShares"

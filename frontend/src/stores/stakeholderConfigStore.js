@@ -7,7 +7,7 @@ const learnerCriterion = definition => ({ ...copy(definition), why: '' });
 
 function checkCatalogue(data) {
     if (!data || !Array.isArray(data.roles) || !data.roles.length
-        || !Array.isArray(data.criteria) || !data.criterionDefaults
+        || !Array.isArray(data.indicators) || !Array.isArray(data.criteria) || !data.criterionDefaults
         || !Number.isInteger(data.schemaVersion) || !Number.isInteger(data.catalogueVersion)) {
         throw new Error('Invalid stakeholder catalogue response.');
     }

@@ -6,6 +6,7 @@ import {
 } from '../../constants/stakeholderLabels.js';
 
 const props = defineProps({
+    indicators: { type: Array, required: true },
     catalogue: { type: Array, required: true },
     selected: { type: Array, required: true },
     language: { type: String, default: 'nl' },
@@ -55,6 +56,7 @@ const formatShare = id => Number.isFinite(props.shares[id])
             <div class="formula">
                 <StakeholderFormulaEditor
                     :formula="item.formula"
+                    :indicators="indicators"
                     :criterion-label="textFor(item.criterion).label"
                     :language="language"
                     :locked="locked"
