@@ -12,6 +12,7 @@ const props = defineProps({
     language: { type: String, default: 'nl' },
     locked: { type: Boolean, default: false },
     examples: { type: Object, default: () => ({}) },
+    formulaError: { type: Object, default: null },
     errors: { type: Object, default: () => ({}) },
     shares: { type: Object, default: () => ({}) },
 });
@@ -65,6 +66,9 @@ const formatShare = id => Number.isFinite(props.shares[id])
                 />
                 <span v-if="errors[item.criterion]?.formula" class="field-error" role="alert">
                     {{ labels[errors[item.criterion].formula] }}
+                </span>
+                <span v-if="formulaError?.criterion === item.criterion" class="field-error" role="alert">
+                    {{ formulaError.message }}
                 </span>
             </div>
             <div class="weight-row">

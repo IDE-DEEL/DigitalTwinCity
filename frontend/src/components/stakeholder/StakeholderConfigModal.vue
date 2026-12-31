@@ -137,6 +137,7 @@ onBeforeUnmount(() => {
                                 :examples="store.currentExamples"
                                 :shares="store.currentShares"
                                 :errors="store.currentValidation.rows"
+                                :formula-error="store.currentFormulaError"
                                 :language="language"
                                 :locked="locked"
                                 @add="add"

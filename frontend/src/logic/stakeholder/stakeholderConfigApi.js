@@ -13,8 +13,11 @@ async function request(path, options = {}) {
     }
     if (!response.ok) {
         const detail = payload?.detail;
-        throw new Error(typeof detail?.message === 'string' ? detail.message
+        const error = new Error(typeof detail?.message === 'string' ? detail.message
             : typeof detail === 'string' ? detail : 'Stakeholder request failed (' + response.status + ').');
+        error.code = detail?.code;
+        error.criterion = detail?.criterion;
+        throw error;
     }
     return payload;
 }
