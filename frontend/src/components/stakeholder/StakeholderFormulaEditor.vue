@@ -1,5 +1,6 @@
 <script setup>
 import { computed, nextTick, ref } from 'vue';
+import { completeFormula, FORMULA_FUNCTIONS, tokenAt } from '../../logic/stakeholder/formulaCompletion.js';
 import { formulaLabels } from '../../constants/formulaLabels.js';
 
 const props = defineProps({
@@ -19,6 +20,59 @@ const filtered = computed(() => {
     return fleetIndicators.value.filter(item => [item.id, item.label, item.description, item.unit]
         .some(value => value.toLowerCase().includes(query)));
 });
+
+const completion = ref(null);
+const activeIndex = ref(0);
+const suggestions = computed(() => {
+    if (!completion.value || props.locked) return [];
+    const prefix = completion.value.prefix.toLowerCase();
+    return [
+        ...fleetIndicators.value.map(item => ({ name: item.id, function: false })),
+        ...FORMULA_FUNCTIONS.map(name => ({ name, function: true })),
+    ].filter(item => item.name.toLowerCase().startsWith(prefix)).slice(0, 10);
+});
+
+function offerCompletion(element, force = false) {
+    const token = tokenAt(element.value, element.selectionStart);
+    completion.value = token && (token.prefix || force) ? token : null;
+    activeIndex.value = 0;
+}
+
+function edit(event) {
+    emit('update:formula', event.target.value);
+    offerCompletion(event.target);
+}
+
+async function applyCompletion(item) {
+    if (!completion.value || props.locked) return;
+    const result = completeFormula(props.formula, completion.value, item.name, item.function);
+    completion.value = null;
+    emit('update:formula', result.formula);
+    await nextTick();
+    input.value?.focus();
+    input.value?.setSelectionRange(result.caret, result.caret);
+}
+
+function handleKey(event) {
+    if (event.ctrlKey && event.code === 'Space') {
+        event.preventDefault();
+        offerCompletion(event.target, true);
+        return;
+    }
+    const items = suggestions.value;
+    if (!items.length) return;
+    if (event.key === 'Escape') {
+        event.stopPropagation();
+        completion.value = null;
+    } else if (['ArrowDown', 'ArrowUp'].includes(event.key)) {
+        event.preventDefault();
+        activeIndex.value = (activeIndex.value + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+    } else if (event.key === 'Enter' || (event.key === 'Tab' && !event.shiftKey)) {
+        event.preventDefault();
+        event.stopPropagation();
+        applyCompletion(items[activeIndex.value] ?? items[0]);
+    }
+}
 
 async function insertIndicator(id) {
     if (props.locked) return;
@@ -43,14 +97,38 @@ async function insertIndicator(id) {
                 :value="formula"
                 :disabled="locked"
                 rows="3"
-                @input="emit('update:formula', $event.target.value)"
+                @input="edit"
+                @keydown="handleKey"
+                @click="offerCompletion($event.target)"
+                @keyup.left="offerCompletion($event.target)"
+                @keyup.right="offerCompletion($event.target)"
+                @blur="completion = null"
             ></textarea>
         </label>
+        <div v-if="suggestions.length" class="suggestions" :aria-label="labels.suggestions">
+            <button
+                v-for="(item, index) in suggestions" :key="item.name"
+                type="button" :class="{ active: index === activeIndex }"
+                @mousedown.prevent
+                @click="applyCompletion(item)"
+            ><code>{{ item.name }}{{ item.function ? '()' : '' }}</code></button>
+        </div>
+        <p class="hint">{{ labels.completionHelp }}</p>
         <div class="formula-actions">
             <button type="button" class="formula-button" data-reset-formula :disabled="locked" @click="emit('reset')">
                 {{ labels.reset }}
             </button>
         </div>
+        <details class="formula-help">
+            <summary>{{ labels.syntax }}</summary>
+            <p>{{ labels.operators }}</p>
+            <p><code>scale(value, worst, best)</code> — {{ labels.scale }}</p>
+            <p><code>scale(km_total, 20, 0)</code> → {{ labels.lowerBetter }}</p>
+            <p><code>scale(km_total, 0, 20)</code> → {{ labels.higherBetter }}</p>
+            <p><code>clamp(value, min, max)</code> — {{ labels.clamp }}</p>
+            <p><code>min(a, b)</code> / <code>max(a, b)</code> — {{ labels.minMax }}</p>
+            <p class="hint">{{ labels.boundsHelp }}</p>
+        </details>
         <details class="formula-help">
             <summary>{{ labels.catalogue }}</summary>
             <label class="catalogue-search">
@@ -98,6 +176,11 @@ async function insertIndicator(id) {
 button:focus-visible, textarea:focus-visible, input:focus-visible, summary:focus-visible {
     outline: 2px solid #0965b6; outline-offset: 2px;
 }
+.hint { margin: 0; font-size: .8rem; color: #475569; }
+.suggestions { display: grid; background: white; border: 1px solid #b6c4d2; border-radius: 4px; overflow: hidden; }
+.suggestions button { text-align: left; padding: 5px 8px; cursor: pointer; overflow-wrap: anywhere; }
+.suggestions button.active, .suggestions button:hover { background: #e8f2fc; }
+.formula-help p { margin: 6px 0; }
 .formula-help { border-top: 1px solid #d5dce3; padding-top: 8px; }
 .formula-help summary { color: #07599e; cursor: pointer; font-weight: 600; }
 .catalogue-search { display: grid; gap: 4px; margin: 8px 0; }
