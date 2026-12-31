@@ -1,6 +1,7 @@
 <script setup>
 import { computed, onMounted, onBeforeUnmount, ref } from 'vue';
 import AssessmentPicker from './AssessmentPicker.vue';
+import StakeholderComparison from './StakeholderComparison.vue';
 import StakeholderAssessmentDetail from './StakeholderAssessmentDetail.vue';
 import { fetchStakeholderCatalogue } from '../../logic/stakeholder/stakeholderConfigApi.js';
 import { fetchSavedRuns } from '../../logic/stakeholder/runHistoryApi.js';
@@ -95,6 +96,7 @@ onBeforeUnmount(() => { ++request; ++catalogueRequest; });
                 </section>
             </div>
             <p v-if="comparing && (!left || !right)">{{ labels.pickTwo }}</p>
+            <StakeholderComparison v-if="comparing && left && right" :left="left" :right="right" :language="language" :catalogue="catalogue" />
         </template>
     </section>
 </template>
