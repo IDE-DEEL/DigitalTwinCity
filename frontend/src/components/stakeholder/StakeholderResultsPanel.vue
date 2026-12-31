@@ -14,6 +14,12 @@ const runs = ref([]);
 const loading = ref(false);
 const error = ref('');
 const left = ref(null);
+const right = ref(null);
+const comparing = ref(false);
+function setCompare(value) {
+    comparing.value = value;
+    if (!value) right.value = null;
+}
 let request = 0;
 let catalogueRequest = 0;
 const catalogue = ref(null);
@@ -43,6 +49,7 @@ async function refresh() {
     error.value = '';
     runs.value = [];
     left.value = null;
+    right.value = null;
     try {
         const data = await fetchSavedRuns();
         if (current === request) runs.value = data;
@@ -71,8 +78,23 @@ onBeforeUnmount(() => { ++request; ++catalogueRequest; });
         <p v-else-if="error" role="alert" class="error">{{ labels.listError }} {{ error }}</p>
         <p v-else-if="!runs.length">{{ labels.empty }}</p>
         <template v-else>
-            <AssessmentPicker :runs="runs" :language="language" id-prefix="result-a" @selection="left = $event" />
-            <StakeholderAssessmentDetail v-if="left" :selection="left" :language="language" :catalogue="catalogue" />
+            <nav class="mode-buttons" :aria-label="labels.title">
+                <button type="button" :aria-pressed="!comparing" @click="setCompare(false)">{{ labels.overview }}</button>
+                <button type="button" :aria-pressed="comparing" @click="setCompare(true)">{{ labels.compare }}</button>
+            </nav>
+            <div class="assessment-grid" :class="{ comparing }">
+                <section class="assessment-column">
+                    <h4 v-if="comparing">{{ labels.assessment }} A</h4>
+                    <AssessmentPicker :runs="runs" :language="language" id-prefix="result-a" @selection="left = $event" />
+                    <StakeholderAssessmentDetail v-if="left" :selection="left" :language="language" :catalogue="catalogue" />
+                </section>
+                <section v-if="comparing" class="assessment-column">
+                    <h4>{{ labels.assessment }} B</h4>
+                    <AssessmentPicker :runs="runs" :language="language" id-prefix="result-b" :auto-select="false" @selection="right = $event" />
+                    <StakeholderAssessmentDetail v-if="right" :selection="right" :language="language" :catalogue="catalogue" />
+                </section>
+            </div>
+            <p v-if="comparing && (!left || !right)">{{ labels.pickTwo }}</p>
         </template>
     </section>
 </template>
@@ -86,4 +108,12 @@ p { margin: 0; overflow-wrap: anywhere; }
 button { padding: 8px 12px; border-radius: 4px; border: 1px solid #b6c4d2; color: #07599e; background: white; }
 button:disabled { opacity: .6; }
 .error { color: #a12525; }
+.mode-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
+.mode-buttons button[aria-pressed="true"] { background: #07599e; color: white; }
+.assessment-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.assessment-grid.comparing { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.assessment-column { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.comparing .assessment-column { border: 1px solid #d5dce3; padding: 12px; border-radius: 6px; }
+h4 { font-weight: 700; margin: 0; }
+@media (max-width: 760px) { .assessment-grid.comparing { grid-template-columns: minmax(0, 1fr); } }
 </style>
