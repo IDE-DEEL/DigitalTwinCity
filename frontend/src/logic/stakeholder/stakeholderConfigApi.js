@@ -35,3 +35,32 @@ export async function validateStakeholderConfiguration(definition) {
     }
     return response.definition;
 }
+
+function postFormula(path, payload) {
+    return request('/formulas/' + path, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+    });
+}
+
+export async function validateCriterionFormula(formula) {
+    const response = await postFormula('validate', { formula });
+    if (response?.valid !== true || !Array.isArray(response.indicators)
+        || response.indicators.some(id => typeof id !== 'string')
+        || new Set(response.indicators).size !== response.indicators.length) {
+        throw new Error('Invalid formula validation response.');
+    }
+    return response.indicators;
+}
+
+export async function previewCriterionFormula(formula, indicatorValues) {
+    const response = await postFormula('preview', { formula, indicatorValues });
+    if (response?.source !== 'test' || !Number.isFinite(response.score)
+        || response.score < 0 || response.score > 100
+        || !response.indicatorValues || Object.keys(response.indicatorValues).length !== Object.keys(indicatorValues).length
+        || Object.entries(indicatorValues).some(([id, value]) => response.indicatorValues[id] !== value)) {
+        throw new Error('Invalid formula preview response.');
+    }
+    return response;
+}
