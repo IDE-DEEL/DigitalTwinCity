@@ -1,0 +1,202 @@
+import { computed, ref } from 'vue';
+import { defineStore } from 'pinia';
+import { relativeWeights, validateStakeholderDraft } from '../logic/stakeholder/configuration.js';
+
+const copy = value => JSON.parse(JSON.stringify(value));
+const learnerCriterion = definition => ({ ...copy(definition), why: '' });
+
+function checkCatalogue(data) {
+    if (!data || !Array.isArray(data.roles) || !data.roles.length
+        || !Array.isArray(data.criteria) || !data.criterionDefaults
+        || !Number.isInteger(data.schemaVersion) || !Number.isInteger(data.catalogueVersion)) {
+        throw new Error('Invalid stakeholder catalogue response.');
+    }
+    const ids = new Set();
+    for (const role of data.roles) {
+        if (typeof role.id !== 'string' || ids.has(role.id)
+            || !role.labels || !role.descriptions || !role.interests || !role.examples
+            || role.definition?.schemaVersion !== data.schemaVersion
+            || role.definition?.catalogueVersion !== data.catalogueVersion
+            || !validateStakeholderDraft(role.definition, data.criteria).valid) {
+            throw new Error('Invalid starter role in stakeholder catalogue.');
+        }
+        ids.add(role.id);
+    }
+    for (const criterion of data.criteria) {
+        const starter = data.criterionDefaults[criterion.id];
+        if (!starter?.exampleWhy || starter.definition?.criterion !== criterion.id
+            || !validateStakeholderDraft({ criteria: [starter.definition] }, data.criteria).valid) {
+            throw new Error('Invalid criterion starter in stakeholder catalogue.');
+        }
+    }
+}
+
+// Drafts and confirmed snapshots are separate from the legacy simulation state.
+export const useStakeholderConfigStore = defineStore('stakeholderConfig', () => {
+    const catalogue = ref(null);
+    const selectedRoleId = ref(null);
+    const drafts = ref({});
+    const confirmed = ref({});
+    const pending = ref({});
+    const errors = ref({});
+    const loading = ref(false);
+    const loadError = ref('');
+    const requests = new Map();
+    let loadRequest = null;
+
+    const selectedRole = computed(() => catalogue.value?.roles.find(role => role.id === selectedRoleId.value));
+    const selectedDraft = computed(() => drafts.value[selectedRoleId.value] ?? null);
+    const confirmedIds = computed(() => Object.keys(confirmed.value));
+    const currentValidation = computed(() => validateStakeholderDraft(selectedDraft.value, catalogue.value?.criteria ?? []));
+    const currentShares = computed(() => relativeWeights(selectedDraft.value?.criteria ?? []));
+    const currentExamples = computed(() => Object.fromEntries(
+        (selectedDraft.value?.criteria ?? []).map(item => [
+            item.criterion,
+            selectedRole.value?.examples[item.criterion] ?? catalogue.value?.criterionDefaults[item.criterion]?.exampleWhy,
+        ]),
+    ));
+    const currentPending = computed(() => Boolean(pending.value[selectedRoleId.value]));
+    const currentError = computed(() => errors.value[selectedRoleId.value] ?? '');
+
+    function initialize(data) {
+        if (catalogue.value) return;
+        checkCatalogue(data);
+        catalogue.value = copy(data);
+    }
+
+    async function loadCatalogue(fetchCatalogue) {
+        if (catalogue.value || loading.value) return;
+        const token = Symbol();
+        loadRequest = token;
+        loading.value = true;
+        loadError.value = '';
+        try {
+            const result = await fetchCatalogue();
+            if (loadRequest === token) initialize(result);
+        } catch {
+            if (loadRequest === token) loadError.value = 'loadError';
+        } finally {
+            if (loadRequest === token) {
+                loadRequest = null;
+                loading.value = false;
+            }
+        }
+    }
+
+    function newDraft(role) {
+        return {
+            ...copy(role.definition),
+            criteria: role.definition.criteria.map(learnerCriterion),
+        };
+    }
+
+    function selectRole(id) {
+        const role = catalogue.value?.roles.find(item => item.id === id);
+        if (!role) return false;
+        if (!Object.hasOwn(drafts.value, id)) drafts.value[id] = newDraft(role);
+        selectedRoleId.value = id;
+        return true;
+    }
+
+    function invalidate(id) {
+        // A response for an edited or reset draft must never confirm the new draft.
+        requests.delete(id);
+        delete pending.value[id];
+        delete confirmed.value[id];
+        delete errors.value[id];
+    }
+
+    function addCriterion(id) {
+        const draft = selectedDraft.value;
+        const role = selectedRole.value;
+        if (!draft || !Object.hasOwn(catalogue.value.criterionDefaults, id)
+            || draft.criteria.some(item => item.criterion === id)) return false;
+        const definition = role.definition.criteria.find(item => item.criterion === id)
+            ?? catalogue.value.criterionDefaults[id].definition;
+        invalidate(role.id);
+        draft.criteria.push(learnerCriterion(definition));
+        return true;
+    }
+
+    function removeCriterion(id) {
+        const draft = selectedDraft.value;
+        if (!draft || !draft.criteria.some(item => item.criterion === id)) return false;
+        invalidate(selectedRoleId.value);
+        draft.criteria = draft.criteria.filter(item => item.criterion !== id);
+        return true;
+    }
+
+    function updateCriterion(id, field, value) {
+        const criterion = selectedDraft.value?.criteria.find(item => item.criterion === id);
+        if (!criterion || !['weight', 'why'].includes(field)) return false;
+        if (Object.is(criterion[field], value)) return true;
+        invalidate(selectedRoleId.value);
+        criterion[field] = value;
+        return true;
+    }
+
+    function resetRole() {
+        const role = selectedRole.value;
+        if (!role) return false;
+        invalidate(role.id);
+        drafts.value[role.id] = newDraft(role);
+        return true;
+    }
+
+    async function confirmRole(validate) {
+        const id = selectedRoleId.value;
+        if (!id || currentPending.value || !currentValidation.value.valid) return false;
+        const snapshot = copy(selectedDraft.value);
+        const token = Symbol();
+        requests.set(id, token);
+        pending.value[id] = true;
+        delete errors.value[id];
+        try {
+            // The client must receive a successful backend validation response.
+            await validate(copy(snapshot));
+            if (requests.get(id) !== token) return false;
+            confirmed.value[id] = snapshot;
+            return true;
+        } catch (error) {
+            if (requests.get(id) === token) errors.value[id] = error?.message || 'Validation failed.';
+            return false;
+        } finally {
+            if (requests.get(id) === token) {
+                requests.delete(id);
+                delete pending.value[id];
+            }
+        }
+    }
+
+    function getConfirmedDefinitions() {
+        // Callers for later scoring receive copies, not references to mutable drafts.
+        return copy(catalogue.value?.roles
+            .filter(role => Object.hasOwn(confirmed.value, role.id))
+            .map(role => confirmed.value[role.id]) ?? []);
+    }
+
+    function cancelValidations() {
+        requests.clear();
+        pending.value = {};
+    }
+
+    function clearSession() {
+        cancelValidations();
+        loadRequest = null;
+        catalogue.value = null;
+        selectedRoleId.value = null;
+        drafts.value = {};
+        confirmed.value = {};
+        errors.value = {};
+        loading.value = false;
+        loadError.value = '';
+    }
+
+    return {
+        catalogue, selectedRoleId, selectedRole, selectedDraft, drafts, confirmedIds,
+        currentValidation, currentShares, currentExamples, currentPending, currentError,
+        loading, loadError, initialize, loadCatalogue, selectRole, addCriterion,
+        removeCriterion, updateCriterion, resetRole, confirmRole, getConfirmedDefinitions,
+        cancelValidations, clearSession,
+    };
+});
