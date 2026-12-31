@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed } from 'vue';
+import { ref, computed, onBeforeUnmount } from 'vue';
 import { useSimulationParameterStore, useSimulationStateStore, useLanguageStore, useSimulationWebSocketStore } from '../../stores';
 import { SIMULATION_SPEED_OPTIONS, MAP_COLUMNS, MAP_ROWS, MIN_SPEED, MAX_SPEED } from '../../constants/constants.js';
 import { useSimulationPageControls } from '../../composables/useSimulationPageControls.js';
@@ -8,6 +8,9 @@ import { getLaneLayerForSimulation } from '../../logic/service/laneService.js';
 import { Slider, DropDown, RadioGroup, SimulationTable, WebSocketStatus, RoutePolyline, Car, BaseButton, BarChart, SimulationControls } from "../CustomComponents.js";
 import { ControlPanel, SimulationDisplay, StatisticsModal, HouseLabelsOverlay, VisualizePanel, SimulationRunStats, TripScore, ScoreConfigModal, UsedScoreConfig } from '../AreaComponents.js';
 import { devTileCoordinateOverlay, devLaneDebugOverlay, devHouseDetectionZonesOverlay, devRouteBuilder, devSensorDebugOverlay } from '../../development/DevtoolComponents.js';
+import StakeholderConfigModal from '../stakeholder/StakeholderConfigModal.vue';
+import { useStakeholderConfigStore } from '../../stores/stakeholderConfigStore.js';
+import { stakeholderLabels } from '../../constants/stakeholderLabels.js';
 import '../../assets/MainContent.css';
 
 /*
@@ -35,6 +38,9 @@ const {
 } = useSimulationPageControls({ paramStore, stateStore, wsStore });
 const { getColorForCarAndRoute } = useCarColors();
 const isScoreConfigOpen = ref(false);
+const isStakeholderConfigOpen = ref(false);
+const stakeholderStore = useStakeholderConfigStore();
+onBeforeUnmount(() => stakeholderStore.clearSession());
 const scoreConfigLocked = computed(() => stateStore.isStarting || stateStore.isSimulating || stateStore.isPaused || demoEnabled.value);
 function saveScoreWeights(weights, advanced) {
     if (!scoreConfigLocked.value && paramStore.setScoreConfig(weights, advanced)) {
@@ -245,6 +251,9 @@ const toggleSensorDebug = () => {
                 <BaseButton variant="statistics" @click="isScoreConfigOpen = true">
                     Score settings
                 </BaseButton>
+                <BaseButton variant="statistics" @click="isStakeholderConfigOpen = true">
+                    {{ stakeholderLabels(langStore.currentLanguage).title }}
+                </BaseButton>
                 <!-- <div class="stats-button-container"> -->
                     <BaseButton @click="handleStatsOpen" variant="statistics"> {{ langStore.getLabel('generalStats.title') }} </BaseButton>
                 <!-- </div> -->
@@ -281,6 +290,13 @@ const toggleSensorDebug = () => {
             :locked="scoreConfigLocked"
             @save="saveScoreWeights"
             @close="isScoreConfigOpen = false"
+        />
+
+        <StakeholderConfigModal
+            v-if="isStakeholderConfigOpen"
+            :language="langStore.currentLanguage"
+            :locked="scoreConfigLocked"
+            @close="isStakeholderConfigOpen = false"
         />
 
         <!-- Stats Modal -->
