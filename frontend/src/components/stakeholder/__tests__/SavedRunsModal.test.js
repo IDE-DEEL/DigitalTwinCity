@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mount, flushPromises } from '@vue/test-utils';
+import { DOMWrapper, mount, flushPromises } from '@vue/test-utils';
 import SavedRunsModal from '../SavedRunsModal.vue';
 import { fetchSavedRuns, fetchSavedRun, reassessSavedRun } from '../../../logic/stakeholder/runHistoryApi.js';
 
@@ -42,6 +42,7 @@ function assessment(id, total = 75) {
 }
 
 let wrapper;
+let dialog;
 beforeEach(() => {
     vi.resetAllMocks();
     fetchSavedRuns.mockResolvedValue([run, other]);
@@ -50,35 +51,40 @@ beforeEach(() => {
 afterEach(() => {
     wrapper?.unmount();
     wrapper = undefined;
+    dialog = undefined;
 });
 
 async function open(props = {}) {
     wrapper = mount(SavedRunsModal, {
         props: { language: 'nl', ...props },
-        global: { stubs: { teleport: true } },
         attachTo: document.body,
     });
     await flushPromises();
+    // Use the real Teleport so updates of the parent's busy state do not
+    // recreate the assessment panel through the generic Teleport stub.
+    const element = document.body.querySelector('.history-dialog');
+    expect(element).not.toBeNull();
+    dialog = new DOMWrapper(element);
 }
 
 describe('saved simulation history', () => {
     it('shows original data, unknown values and distinguishes terminal statuses', async () => {
         await open();
-        expect(wrapper.text()).toContain('Scenario one');
-        expect(wrapper.text()).toContain('Volledig uitgevoerd');
-        expect(wrapper.text()).toContain('Niet beschikbaar');
-        await wrapper.get('#saved-run').setValue('run-2');
+        expect(dialog.text()).toContain('Scenario one');
+        expect(dialog.text()).toContain('Volledig uitgevoerd');
+        expect(dialog.text()).toContain('Niet beschikbaar');
+        await dialog.get('#saved-run').setValue('run-2');
         await flushPromises();
         expect(fetchSavedRun).toHaveBeenLastCalledWith('run-2');
-        expect(wrapper.text()).toContain('Handmatig gestopt');
+        expect(dialog.text()).toContain('Handmatig gestopt');
         expect(wrapper.emitted('update:selectedRunId').at(-1)).toEqual(['run-2']);
     });
 
     it('reloads a selected run when returning from stakeholder configuration', async () => {
         await open({ selectedRunId: 'run-2' });
         expect(fetchSavedRun).toHaveBeenCalledWith('run-2');
-        expect(wrapper.get('#saved-run').element.value).toBe('run-2');
-        await wrapper.findAll('button').find(button => button.text() === 'Stakeholderrollen configureren').trigger('click');
+        expect(dialog.get('#saved-run').element.value).toBe('run-2');
+        await dialog.findAll('button').find(button => button.text() === 'Stakeholderrollen configureren').trigger('click');
         expect(wrapper.emitted('configure')).toHaveLength(1);
     });
 
@@ -86,31 +92,44 @@ describe('saved simulation history', () => {
         let resolveFirst;
         await open();
         fetchSavedRun.mockImplementationOnce(() => new Promise(resolve => { resolveFirst = resolve; }));
-        await wrapper.get('#saved-run').setValue('run-2');
+        await dialog.get('#saved-run').setValue('run-2');
         await flushPromises();
-        await wrapper.get('#saved-run').setValue('run-1');
+        await dialog.get('#saved-run').setValue('run-1');
         await flushPromises();
         resolveFirst(other);
         await flushPromises();
-        expect(wrapper.get('.run-metadata').text()).toContain('Scenario one');
-        expect(wrapper.get('.run-metadata').text()).not.toContain('Scenario two');
+        expect(dialog.get('.run-metadata').text()).toContain('Scenario one');
+        expect(dialog.get('.run-metadata').text()).not.toContain('Scenario two');
     });
 
     it('appends a new assessment while keeping the previous snapshot selectable', async () => {
         const old = assessment('old-id', 20);
         fetchSavedRun.mockResolvedValue({ ...run, assessments: [old] });
-        reassessSavedRun.mockResolvedValue(assessment('new-id'));
+        let resolveAssessment;
+        reassessSavedRun.mockImplementationOnce(() => new Promise(resolve => { resolveAssessment = resolve; }));
         await open({ definitions: [definition] });
-        await wrapper.get('[data-assess]').trigger('click');
-        await flushPromises();
+        const panel = dialog.get('.assessment-panel').element;
+
+        await dialog.get('[data-assess]').trigger('click');
         expect(reassessSavedRun).toHaveBeenCalledWith(run.runId, definition);
-        expect(wrapper.text()).toContain('75.00 / 100');
-        expect(wrapper.text()).toContain('Nieuwe beoordeling opgeslagen');
-        expect(wrapper.get('#saved-assessment').findAll('option')).toHaveLength(2);
-        await wrapper.get('#saved-assessment').setValue('old-id');
-        expect(wrapper.text()).toContain('20.00 / 100');
-        expect(wrapper.text()).toContain('Use measured distance.');
-        expect(wrapper.text()).toContain('scale(km_total, 20, 0)');
+        expect(dialog.get('#saved-run').element.disabled).toBe(true);
+        expect(dialog.get('[data-assess]').element.disabled).toBe(true);
+        expect(dialog.get('.assessment-panel').element).toBe(panel);
+        resolveAssessment(assessment('new-id'));
+        await flushPromises();
+        await vi.waitFor(() => {
+            expect(dialog.text()).toContain('Nieuwe beoordeling opgeslagen');
+        });
+        expect(dialog.get('.assessment-panel').element).toBe(panel);
+        expect(dialog.get('#saved-run').element.disabled).toBe(false);
+        expect(reassessSavedRun).toHaveBeenCalledWith(run.runId, definition);
+        expect(dialog.text()).toContain('75.00 / 100');
+        expect(dialog.text()).toContain('Nieuwe beoordeling opgeslagen');
+        expect(dialog.get('#saved-assessment').findAll('option')).toHaveLength(2);
+        await dialog.get('#saved-assessment').setValue('old-id');
+        expect(dialog.text()).toContain('20.00 / 100');
+        expect(dialog.text()).toContain('Use measured distance.');
+        expect(dialog.text()).toContain('scale(km_total, 20, 0)');
         expect(old.result.total).toBe(20);
     });
 
@@ -118,26 +137,37 @@ describe('saved simulation history', () => {
         fetchSavedRun.mockResolvedValue({ ...run, assessments: [assessment('old-id')] });
         reassessSavedRun.mockResolvedValue(assessment('new-id'));
         await open();
-        expect(wrapper.get('#assessment-definition').element.value).toBe('saved-old-id');
-        await wrapper.get('[data-assess]').trigger('click');
+        expect(dialog.get('#assessment-definition').element.value).toBe('saved-old-id');
+        await dialog.get('[data-assess]').trigger('click');
         await flushPromises();
         expect(reassessSavedRun).toHaveBeenCalledWith(run.runId, definition);
     });
 
     it('retains the original run on a rejected assessment and shows the reason', async () => {
-        reassessSavedRun.mockRejectedValue(new Error('Missing indicator: km_residential'));
+        let rejectAssessment;
+        reassessSavedRun.mockImplementationOnce(() => new Promise((resolve, reject) => { rejectAssessment = reject; }));
         await open({ definitions: [definition] });
-        await wrapper.get('[data-assess]').trigger('click');
+        const panel = dialog.get('.assessment-panel').element;
+        await dialog.get('[data-assess]').trigger('click');
+        expect(reassessSavedRun).toHaveBeenCalledWith(run.runId, definition);
+        expect(dialog.get('#saved-run').element.disabled).toBe(true);
+        expect(dialog.get('.assessment-panel').element).toBe(panel);
+        rejectAssessment(new Error('Missing indicator: km_residential'));
         await flushPromises();
-        expect(wrapper.get('[role="alert"]').text()).toContain('Missing indicator');
-        expect(wrapper.text()).toContain('Deze run heeft nog geen stakeholderbeoordelingen');
-        expect(wrapper.get('#saved-run').element.value).toBe('run-1');
+        await vi.waitFor(() => {
+            expect(dialog.get('[role="alert"]').text()).toContain('Missing indicator');
+        });
+        expect(dialog.get('.assessment-panel').element).toBe(panel);
+        expect(dialog.get('#saved-run').element.disabled).toBe(false);
+        expect(dialog.get('[data-assess]').element.disabled).toBe(false);
+        expect(dialog.text()).toContain('Deze run heeft nog geen stakeholderbeoordelingen');
+        expect(dialog.get('#saved-run').element.value).toBe('run-1');
     });
 
     it('shows authorization failures without stale records', async () => {
         fetchSavedRuns.mockRejectedValue(new Error('Sessie is verlopen'));
         await open();
-        expect(wrapper.get('[role="alert"]').text()).toContain('Sessie is verlopen');
-        expect(wrapper.find('[data-assess]').exists()).toBe(false);
+        expect(dialog.get('[role="alert"]').text()).toContain('Sessie is verlopen');
+        expect(dialog.find('[data-assess]').exists()).toBe(false);
     });
 });

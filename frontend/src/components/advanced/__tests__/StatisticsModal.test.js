@@ -12,6 +12,7 @@ vi.mock('../../CustomComponents.js', () => ({
 
 it('keeps legacy content available when switching to and from stakeholder results', async () => {
     const wrapper = mount(StatisticsModal, {
+        attachTo: document.body,
         props: { isOpen: true },
         slots: {
             'concerns-statistics': '<div data-legacy>Legacy scores</div>',
@@ -23,8 +24,13 @@ it('keeps legacy content available when switching to and from stakeholder result
     expect(wrapper.find('[data-stakeholders]').exists()).toBe(false);
     await wrapper.get('.result-tabs button:nth-child(2)').trigger('click');
     expect(wrapper.get('[data-stakeholders]').isVisible()).toBe(true);
-    expect(wrapper.get('[data-legacy]').isVisible()).toBe(false);
+    // v-show hides the slot container, not the slot element itself.
+    const legacyContainer = wrapper.get('[data-legacy]').element.parentElement;
+    expect(legacyContainer.style.display).toBe('none');
+    expect(wrapper.get('[data-run]').exists()).toBe(true);
+    expect(wrapper.get('[data-run]').element.parentElement).toBe(legacyContainer);
     await wrapper.get('.result-tabs button:nth-child(1)').trigger('click');
+    expect(legacyContainer.style.display).not.toBe('none');
     expect(wrapper.get('[data-run]').isVisible()).toBe(true);
     await wrapper.get('.result-tabs button:nth-child(2)').trigger('click');
     await wrapper.setProps({ isOpen: false });
@@ -35,6 +41,7 @@ it('keeps legacy content available when switching to and from stakeholder result
 
 it('does not add stakeholder controls to the Digital Twin statistics modal', () => {
     const wrapper = mount(StatisticsModal, {
+        attachTo: document.body,
         props: { isOpen: true },
         slots: { 'concerns-statistics': '<div data-legacy>Legacy scores</div>' },
     });
