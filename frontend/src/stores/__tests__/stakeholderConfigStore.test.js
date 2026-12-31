@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
+import { computed } from 'vue';
 import { useStakeholderConfigStore } from '../stakeholderConfigStore.js';
 import { makeCatalogue } from '../../logic/stakeholder/__tests__/fixtures/catalogue.js';
 
@@ -105,6 +106,31 @@ describe('stakeholder configuration store', () => {
         expect(store.getConfirmedDefinitions()[0].criteria[0].weight).toBe(60);
         store.updateCriterion('road_safety', 'weight', 75);
         expect(store.getConfirmedDefinitions()).toEqual([]);
+    });
+
+    it('updates computed assessment options after confirming and editing roles', async () => {
+        // SimulationPage reads this computed value when opening saved runs.
+        const definitions = computed(() => store.getConfirmedDefinitions());
+        expect(definitions.value).toEqual([]);
+
+        store.selectRole('mobility');
+        justify();
+        expect(await store.confirmRole(async () => {})).toBe(true);
+        expect(definitions.value.map(item => item.stakeholder)).toEqual(['Mobiliteit']);
+
+        store.selectRole('school_board');
+        justify();
+        expect(await store.confirmRole(async () => {})).toBe(true);
+        expect(definitions.value.map(item => item.stakeholder)).toEqual(['Mobiliteit', 'Schoolbestuur']);
+
+        store.updateCriterion('road_safety', 'weight', 75);
+        expect(definitions.value.map(item => item.stakeholder)).toEqual(['Mobiliteit']);
+        expect(await store.confirmRole(async () => {})).toBe(true);
+        expect(definitions.value.map(item => item.stakeholder)).toEqual(['Mobiliteit', 'Schoolbestuur']);
+        expect(definitions.value[1].criteria[0].weight).toBe(75);
+
+        store.clearSession();
+        expect(definitions.value).toEqual([]);
     });
 
     it('does not confirm rejected or unreachable backend configurations', async () => {
