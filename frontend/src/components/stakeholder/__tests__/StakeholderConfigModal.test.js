@@ -7,11 +7,14 @@ import { useStakeholderConfigStore } from '../../../stores/stakeholderConfigStor
 import { makeCatalogue } from '../../../logic/stakeholder/__tests__/fixtures/catalogue.js';
 import {
     fetchStakeholderCatalogue, validateStakeholderConfiguration,
+    validateCriterionFormula, previewCriterionFormula,
 } from '../../../logic/stakeholder/stakeholderConfigApi.js';
 
 vi.mock('../../../logic/stakeholder/stakeholderConfigApi.js', () => ({
     fetchStakeholderCatalogue: vi.fn(),
     validateStakeholderConfiguration: vi.fn(),
+    validateCriterionFormula: vi.fn(),
+    previewCriterionFormula: vi.fn(),
 }));
 
 let wrapper, pinia, store;
@@ -127,5 +130,122 @@ describe('stakeholder role settings', () => {
         await button('Opnieuw proberen').trigger('click');
         await flushPromises();
         expect(wrapper.findAll('[data-role]')).toHaveLength(7);
+    });
+});
+
+
+describe('formula editor in stakeholder settings', () => {
+    it('edits a formula, clears the previous justification and preserves independent role drafts', async () => {
+        await open();
+        await choose('school_board');
+        await justify();
+        await row('road_safety').get('[data-formula-input]').setValue('scale(km_total, 20, 0)');
+        expect(row('road_safety').get('[data-justification]').element.value).toBe('');
+        expect(button('Bevestig configuratie').element.disabled).toBe(true);
+        await choose('mobility');
+        expect(row('road_safety').get('[data-formula-input]').element.value).toBe('scale(lane_departures, 5, 0)');
+        await choose('school_board');
+        expect(row('road_safety').get('[data-formula-input]').element.value).toBe('scale(km_total, 20, 0)');
+        await row('road_safety').get('[data-reset-formula]').trigger('click');
+        expect(row('road_safety').get('[data-formula-input]').element.value).toBe('scale(lane_departures_school_zone, 3, 0)');
+        expect(row('road_safety').get('[data-weight]').element.value).toBe('60');
+    });
+
+    it('inserts a catalogue indicator and completes a function at the cursor', async () => {
+        await open();
+        await choose('school_board');
+        const criterion = row('road_safety');
+        const editor = criterion.get('[data-formula-input]');
+        await editor.setValue('sc');
+        editor.element.setSelectionRange(2, 2);
+        await editor.trigger('input');
+        expect(criterion.text()).toContain('scale()');
+        await editor.trigger('keydown', { key: 'Enter' });
+        expect(editor.element.value).toBe('scale()');
+        expect(editor.element.selectionStart).toBe(6);
+        expect(criterion.text()).toContain('CarAgent.distance_travelled_km');
+        editor.element.setSelectionRange(6, 6);
+        await criterion.get('[data-insert-indicator="km_total"]').trigger('click');
+        expect(editor.element.value).toBe('scale(km_total)');
+    });
+
+    it('validates, previews only entered test values, and clears an obsolete score immediately', async () => {
+        validateCriterionFormula.mockResolvedValue(['lane_departures_school_zone']);
+        previewCriterionFormula.mockResolvedValue({
+            source: 'test', score: 75, indicatorValues: { lane_departures_school_zone: 1 },
+        });
+        await open();
+        await choose('school_board');
+        const criterion = row('road_safety');
+        await criterion.get('[data-validate-formula]').trigger('click');
+        await flushPromises();
+        expect(criterion.get('[data-preview-formula]').element.disabled).toBe(true);
+        const value = criterion.get('[data-test-indicator="lane_departures_school_zone"]');
+        expect(value.element.value).toBe('');
+        await value.setValue('1');
+        await criterion.get('[data-preview-formula]').trigger('click');
+        await flushPromises();
+        expect(previewCriterionFormula).toHaveBeenCalledWith(
+            'scale(lane_departures_school_zone, 3, 0)', { lane_departures_school_zone: 1 },
+        );
+        expect(criterion.get('[data-preview-score]').text()).toBe('75 / 100');
+        expect(criterion.text()).toContain('geen gemeten indicatorwaarden');
+        await value.setValue('2');
+        expect(criterion.find('[data-preview-score]').exists()).toBe(false);
+        await criterion.get('[data-formula-input]').setValue('unknown');
+        expect(criterion.find('[data-preview-formula]').exists()).toBe(false);
+        validateCriterionFormula.mockRejectedValue(new Error('Unknown fleet indicator'));
+        await criterion.get('[data-validate-formula]').trigger('click');
+        await flushPromises();
+        expect(criterion.get('[data-formula-error]').text()).toContain('Unknown fleet indicator');
+        expect(criterion.find('[data-preview-score]').exists()).toBe(false);
+    });
+
+    it('shows a runtime preview error and leaves the confirmed definition untouched', async () => {
+        validateCriterionFormula.mockResolvedValue(['km_total']);
+        previewCriterionFormula.mockRejectedValue(new Error('Division by zero.'));
+        await open();
+        await choose('school_board');
+        const criterion = row('road_safety');
+        await criterion.get('[data-formula-input]').setValue('1 / km_total');
+        await criterion.get('[data-validate-formula]').trigger('click');
+        await flushPromises();
+        await criterion.get('[data-test-indicator="km_total"]').setValue('0');
+        await criterion.get('[data-preview-formula]').trigger('click');
+        await flushPromises();
+        expect(criterion.get('[data-formula-error]').text()).toContain('Division by zero.');
+        expect(criterion.find('[data-preview-score]').exists()).toBe(false);
+        expect(store.getConfirmedDefinitions()).toEqual([]);
+    });
+
+    it('confirms edited formulas only after backend acceptance and shows the failing criterion', async () => {
+        await open();
+        await choose('school_board');
+        const criterion = row('road_safety');
+        await criterion.get('[data-formula-input]').setValue('unknown');
+        await justify();
+        validateStakeholderConfiguration.mockRejectedValueOnce(Object.assign(
+            new Error('Unknown fleet indicator'), { code: 'invalid_formula', criterion: 'road_safety' },
+        ));
+        await button('Bevestig configuratie').trigger('click');
+        await flushPromises();
+        expect(store.confirmedIds).toEqual([]);
+        expect(criterion.text()).toContain('Unknown fleet indicator');
+        await criterion.get('[data-formula-input]').setValue('scale(km_total, 20, 0)');
+        await justify();
+        await button('Bevestig configuratie').trigger('click');
+        await flushPromises();
+        expect(store.getConfirmedDefinitions()[0].criteria[0].formula).toBe('scale(km_total, 20, 0)');
+    });
+
+    it('does not allow formula editing or preview requests during a locked simulation', async () => {
+        await open({ locked: true });
+        await choose('school_board');
+        const criterion = row('road_safety');
+        expect(criterion.get('[data-formula-input]').element.disabled).toBe(true);
+        expect(criterion.get('[data-reset-formula]').element.disabled).toBe(true);
+        expect(criterion.get('[data-validate-formula]').element.disabled).toBe(true);
+        expect(criterion.get('[data-insert-indicator="km_total"]').element.disabled).toBe(true);
+        expect(validateCriterionFormula).not.toHaveBeenCalled();
     });
 });

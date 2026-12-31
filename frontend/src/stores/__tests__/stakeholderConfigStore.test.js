@@ -170,3 +170,30 @@ describe('stakeholder configuration store', () => {
         expect(store.getConfirmedDefinitions()).toEqual([]);
     });
 });
+
+
+describe('criterion formula configuration', () => {
+    it('preserves weights and other criteria when restoring a role-specific formula', () => {
+        store.selectRole('school_board');
+        justify();
+        store.updateCriterion('road_safety', 'weight', 72);
+        store.updateCriterion('road_safety', 'formula', 'scale(km_total, 10, 0)');
+        expect(store.selectedDraft.criteria[0].why).toBe('');
+        expect(store.selectedDraft.criteria[1].why).toBe('My own reasoning.');
+        expect(store.resetFormula('road_safety')).toBe(true);
+        expect(store.selectedDraft.criteria[0].formula).toBe('scale(lane_departures_school_zone, 3, 0)');
+        expect(store.selectedDraft.criteria[0].weight).toBe(72);
+    });
+
+    it('invalidates an in-flight confirmation on formula edits and requires a new reason', async () => {
+        store.selectRole('school_board');
+        justify();
+        let finish;
+        const request = store.confirmRole(() => new Promise(resolve => { finish = resolve; }));
+        store.updateCriterion('road_safety', 'formula', '42');
+        finish();
+        expect(await request).toBe(false);
+        expect(store.currentValidation.valid).toBe(false);
+        expect(store.confirmedIds).toEqual([]);
+    });
+});
