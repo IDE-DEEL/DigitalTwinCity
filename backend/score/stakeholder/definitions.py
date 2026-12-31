@@ -131,6 +131,12 @@ class StakeholderRole:
     def total_weight(self) -> float:
         return fsum(criterion.weight for criterion in self.criteria)
 
+    @property
+    def normalized_weights(self) -> tuple[float, ...]:
+        """Return relative weights in criterion order without changing the role."""
+        total = self.total_weight
+        return tuple(criterion.weight / total for criterion in self.criteria)
+
     def to_dict(self) -> dict:
         """Return a versioned, JSON-compatible copy of this role."""
         return {
