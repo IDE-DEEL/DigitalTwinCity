@@ -1,6 +1,7 @@
 <script setup>
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import BaseButton from '../base/BaseButton.vue';
+import StakeholderAssessmentExport from './StakeholderAssessmentExport.vue';
 import { runHistoryLabels } from '../../constants/runHistoryLabels.js';
 import { reassessSavedRun } from '../../logic/stakeholder/runHistoryApi.js';
 
@@ -99,6 +100,7 @@ onBeforeUnmount(() => { disposed = true; });
                 <div><strong>{{ assessment.definition.stakeholder }}</strong><p>{{ labels.total }}</p></div>
                 <strong>{{ assessment.result.total.toFixed(2) }} / 100</strong>
             </div>
+            <StakeholderAssessmentExport :selection="{ run, assessment }" :language="language" />
             <article v-for="item in assessment.result.criteria" :key="item.criterion" class="criterion-result">
                 <h4>{{ item.criterion }}</h4>
                 <dl>
