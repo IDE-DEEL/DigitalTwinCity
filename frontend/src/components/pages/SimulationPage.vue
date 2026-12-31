@@ -43,7 +43,21 @@ const isScoreConfigOpen = ref(false);
 const isStakeholderConfigOpen = ref(false);
 const isSavedRunsOpen = ref(false);
 const selectedRunId = ref('');
+const returnToHistory = ref(false);
 const stakeholderStore = useStakeholderConfigStore();
+const confirmedDefinitions = computed(() => stakeholderStore.getConfirmedDefinitions());
+function configureFromHistory() {
+    isSavedRunsOpen.value = false;
+    returnToHistory.value = true;
+    isStakeholderConfigOpen.value = true;
+}
+function closeStakeholderSettings() {
+    isStakeholderConfigOpen.value = false;
+    if (returnToHistory.value) {
+        returnToHistory.value = false;
+        isSavedRunsOpen.value = true;
+    }
+}
 onBeforeUnmount(() => stakeholderStore.clearSession());
 const scoreConfigLocked = computed(() => stateStore.isStarting || stateStore.isSimulating || stateStore.isPaused || demoEnabled.value);
 function saveScoreWeights(weights, advanced) {
@@ -303,12 +317,14 @@ const toggleSensorDebug = () => {
             v-if="isStakeholderConfigOpen"
             :language="langStore.currentLanguage"
             :locked="scoreConfigLocked"
-            @close="isStakeholderConfigOpen = false"
+            @close="closeStakeholderSettings"
         />
 
         <SavedRunsModal
             v-if="isSavedRunsOpen"
             v-model:selectedRunId="selectedRunId"
+            :definitions="confirmedDefinitions"
+            @configure="configureFromHistory"
             :language="langStore.currentLanguage"
             @close="isSavedRunsOpen = false"
         />

@@ -1,20 +1,23 @@
 <script setup>
 import { computed, onMounted, onBeforeUnmount, ref } from 'vue';
 import BaseButton from '../base/BaseButton.vue';
+import SavedAssessmentPanel from './SavedAssessmentPanel.vue';
 import { runHistoryLabels } from '../../constants/runHistoryLabels.js';
 import { fetchSavedRuns, fetchSavedRun } from '../../logic/stakeholder/runHistoryApi.js';
 
 const props = defineProps({
     language: { type: String, default: 'nl' },
     selectedRunId: { type: String, default: '' },
+    definitions: { type: Array, default: () => [] },
 });
-const emit = defineEmits(['close', 'update:selectedRunId']);
+const emit = defineEmits(['close', 'update:selectedRunId', 'configure']);
 const labels = computed(() => runHistoryLabels(props.language));
 const runs = ref([]);
 const run = ref(null);
 const selectedId = ref(props.selectedRunId);
 const loading = ref(false);
 const detailLoading = ref(false);
+const assessmentPending = ref(false);
 const error = ref('');
 const dialog = ref(null);
 let previousFocus;
@@ -27,6 +30,7 @@ function date(value) {
 }
 
 async function selectRun(id) {
+    if (assessmentPending.value) return;
     const request = ++detailRequest;
     selectedId.value = id;
     emit('update:selectedRunId', id);
@@ -45,6 +49,7 @@ async function selectRun(id) {
 }
 
 async function refresh() {
+    if (assessmentPending.value) return;
     const request = ++listRequest;
     ++detailRequest;
     loading.value = true;
@@ -63,6 +68,13 @@ async function refresh() {
         if (!disposed && request === listRequest) error.value = reason.message;
     } finally {
         if (!disposed && request === listRequest) loading.value = false;
+    }
+}
+
+function appendAssessment(assessment) {
+    if (run.value?.runId === assessment.runId
+        && !run.value.assessments.some(item => item.assessmentId === assessment.assessmentId)) {
+        run.value = { ...run.value, assessments: [assessment, ...run.value.assessments] };
     }
 }
 
@@ -114,9 +126,9 @@ onBeforeUnmount(() => {
                 <div class="history-body">
                     <div class="history-toolbar">
                         <label for="saved-run">{{ labels.choose }}</label>
-                        <BaseButton :disabled="loading || detailLoading" @click="refresh">{{ labels.refresh }}</BaseButton>
+                        <BaseButton :disabled="loading || detailLoading || assessmentPending" @click="refresh">{{ labels.refresh }}</BaseButton>
                     </div>
-                    <select id="saved-run" :value="selectedId" :disabled="loading || !runs.length"
+                    <select id="saved-run" :value="selectedId" :disabled="loading || assessmentPending || !runs.length"
                         @change="selectRun($event.target.value)">
                         <option value="" disabled>{{ labels.choose }}</option>
                         <option v-for="item in runs" :key="item.runId" :value="item.runId">
@@ -142,6 +154,15 @@ onBeforeUnmount(() => {
                                 </div>
                             </dl>
                         </details>
+                        <SavedAssessmentPanel
+                            :key="run.runId"
+                            :run="run"
+                            :language="language"
+                            :definitions="definitions"
+                            @saved="appendAssessment"
+                            @configure="emit('configure')"
+                            @busy="assessmentPending = $event"
+                        />
                     </template>
                 </div>
             </section>

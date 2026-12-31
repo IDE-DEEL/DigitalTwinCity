@@ -36,3 +36,19 @@ export async function fetchSavedRun(id) {
     }
     return response;
 }
+
+export async function reassessSavedRun(id, definition) {
+    const response = await request('/' + encodeURIComponent(id) + '/assessments', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(definition),
+    });
+    if (response?.schemaVersion !== 1 || response.runId !== id
+        || typeof response.assessmentId !== 'string'
+        || response.result?.runId !== id || !Number.isFinite(response.result?.total)
+        || response.result.total < 0 || response.result.total > 100
+        || !response.definition || !Array.isArray(response.result.criteria)) {
+        throw new Error('Invalid assessment response.');
+    }
+    return response;
+}
