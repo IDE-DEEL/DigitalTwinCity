@@ -28,6 +28,9 @@ const isScore = value => Number.isFinite(value) && value >= 0 && value <= 100;
 const valid = computed(() => validAssessment(props.selection));
 const total = computed(() => valid.value ? assessment.value.result.total : null);
 const number = value => formatResultNumber(value, props.language);
+const exact = value => Number.isFinite(value)
+    ? props.language === 'nl' ? String(value).replace('.', ',') : String(value)
+    : labels.value.unavailable;
 const score = value => isScore(value) ? number(value) + ' / 100' : labels.value.unavailable;
 </script>
 
@@ -64,7 +67,7 @@ const score = value => isScore(value) ? number(value) + ' / 100' : labels.value.
             </header>
             <dl class="facts">
                 <div><dt>{{ labels.value }}</dt><dd>{{ criterion.value ?? labels.unavailable }}</dd></div>
-                <div><dt>{{ history.weight }}</dt><dd>{{ number(criterion.weight) }}</dd></div>
+                <div><dt>{{ history.weight }}</dt><dd>{{ exact(criterion.weight) }}</dd></div>
                 <div><dt>{{ history.relative }}</dt><dd>{{ Number.isFinite(criterion.normalizedWeight) ? number(criterion.normalizedWeight * 100) + '%' : labels.unavailable }}</dd></div>
                 <div><dt>{{ history.contribution }}</dt><dd>{{ valid ? number(criterion.contribution) : labels.unavailable }}</dd></div>
             </dl>
@@ -78,7 +81,7 @@ const score = value => isScore(value) ? number(value) + ' / 100' : labels.value.
                     <ul>
                         <li v-for="[id, value] in usedValues(criterion)" :key="id">
                             <span>{{ indicator(id)?.label ?? id }} <code v-if="indicator(id)">({{ id }})</code></span>
-                            <strong>{{ number(value) }} <small>{{ indicator(id)?.unit ?? labels.unitUnknown }}</small></strong>
+                            <strong>{{ exact(value) }} <small>{{ indicator(id)?.unit ?? labels.unitUnknown }}</small></strong>
                         </li>
                     </ul>
                 </dd>

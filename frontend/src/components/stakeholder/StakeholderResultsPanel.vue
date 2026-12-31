@@ -35,7 +35,11 @@ async function loadCatalogue() {
     try {
         const data = await fetchStakeholderCatalogue();
         if (!Number.isInteger(data?.catalogueVersion) || !Array.isArray(data.indicators)
-            || !Array.isArray(data.criteria)) throw new Error('Invalid catalogue.');
+            || !Array.isArray(data.criteria)
+            || !data.indicators.every(item => typeof item?.id === 'string' && typeof item.unit === 'string')
+            || !data.criteria.every(item => typeof item?.id === 'string' && typeof item.label === 'string')) {
+            throw new Error('Invalid catalogue.');
+        }
         if (current === catalogueRequest) catalogue.value = data;
     } catch {
         if (current === catalogueRequest) catalogueError.value = true;
@@ -53,6 +57,9 @@ async function refresh() {
     right.value = null;
     try {
         const data = await fetchSavedRuns();
+        if (!Array.isArray(data) || !data.every(item => typeof item?.runId === 'string' && item.runId)) {
+            throw new Error('Invalid simulation history.');
+        }
         if (current === request) runs.value = data;
     } catch (reason) {
         if (current === request) error.value = reason?.message || labels.value.listError;
@@ -88,16 +95,24 @@ onBeforeUnmount(() => { ++request; ++catalogueRequest; });
                 <section class="assessment-column">
                     <h4 v-if="comparing">{{ labels.assessment }} A</h4>
                     <AssessmentPicker :runs="runs" :language="language" id-prefix="result-a" @selection="left = $event" />
-                    <StakeholderAssessmentDetail v-if="left" :selection="left" :language="language" :catalogue="catalogue" />
                 </section>
                 <section v-if="comparing" class="assessment-column">
                     <h4>{{ labels.assessment }} B</h4>
                     <AssessmentPicker :runs="runs" :language="language" id-prefix="result-b" :auto-select="false" @selection="right = $event" />
-                    <StakeholderAssessmentDetail v-if="right" :selection="right" :language="language" :catalogue="catalogue" />
                 </section>
             </div>
             <p v-if="comparing && (!left || !right)">{{ labels.pickTwo }}</p>
             <StakeholderComparison v-if="comparing && left && right" :left="left" :right="right" :language="language" :catalogue="catalogue" />
+            <div class="assessment-grid" :class="{ comparing }">
+                <section class="assessment-column">
+                    <h4 v-if="comparing && left">{{ labels.assessment }} A</h4>
+                    <StakeholderAssessmentDetail v-if="left" :selection="left" :language="language" :catalogue="catalogue" />
+                </section>
+                <section v-if="comparing && right" class="assessment-column">
+                    <h4>{{ labels.assessment }} B</h4>
+                    <StakeholderAssessmentDetail :selection="right" :language="language" :catalogue="catalogue" />
+                </section>
+            </div>
         </template>
     </section>
 </template>
