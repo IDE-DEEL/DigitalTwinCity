@@ -128,11 +128,19 @@ export const useStakeholderConfigStore = defineStore('stakeholderConfig', () => 
 
     function updateCriterion(id, field, value) {
         const criterion = selectedDraft.value?.criteria.find(item => item.criterion === id);
-        if (!criterion || !['weight', 'why'].includes(field)) return false;
+        if (!criterion || !['weight', 'why', 'formula'].includes(field)) return false;
+        if (field === 'formula' && typeof value !== 'string') return false;
         if (Object.is(criterion[field], value)) return true;
         invalidate(selectedRoleId.value);
         criterion[field] = value;
         return true;
+    }
+
+    function resetFormula(id) {
+        const role = selectedRole.value;
+        const starter = role?.definition.criteria.find(item => item.criterion === id)
+            ?? catalogue.value?.criterionDefaults[id]?.definition;
+        return Boolean(starter && updateCriterion(id, 'formula', starter.formula));
     }
 
     function resetRole() {
@@ -196,7 +204,7 @@ export const useStakeholderConfigStore = defineStore('stakeholderConfig', () => 
         catalogue, selectedRoleId, selectedRole, selectedDraft, drafts, confirmedIds,
         currentValidation, currentShares, currentExamples, currentPending, currentError,
         loading, loadError, initialize, loadCatalogue, selectRole, addCriterion,
-        removeCriterion, updateCriterion, resetRole, confirmRole, getConfirmedDefinitions,
+        removeCriterion, updateCriterion, resetFormula, resetRole, confirmRole, getConfirmedDefinitions,
         cancelValidations, clearSession,
     };
 });

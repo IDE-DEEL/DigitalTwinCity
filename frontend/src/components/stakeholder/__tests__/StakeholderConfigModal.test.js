@@ -37,7 +37,7 @@ const button = label => wrapper.findAll('button').find(item => item.text() === l
 const choose = id => wrapper.get('[data-role="' + id + '"]').trigger('click');
 const row = id => wrapper.get('[data-criterion="' + id + '"]');
 async function justify() {
-    for (const input of wrapper.findAll('textarea')) await input.setValue('Mijn eigen reden voor deze keuze.');
+    for (const input of wrapper.findAll('[data-justification]')) await input.setValue('Mijn eigen reden voor deze keuze.');
 }
 
 describe('stakeholder role settings', () => {
@@ -51,15 +51,15 @@ describe('stakeholder role settings', () => {
         expect(wrapper.text()).toContain('Belangen van de rol');
         expect(row('road_safety').text()).toContain('Verkeersveiligheid');
         expect(row('road_safety').text()).toContain('safety');
-        expect(row('road_safety').text()).toContain('scale(lane_departures_school_zone, 3, 0)');
-        expect(row('road_safety').get('textarea').element.value).toBe('');
+        expect(row('road_safety').get('[data-formula-input]').element.value).toBe('scale(lane_departures_school_zone, 3, 0)');
+        expect(row('road_safety').get('[data-justification]').element.value).toBe('');
         expect(button('Bevestig configuratie').element.disabled).toBe(true);
     });
 
     it('updates shares, requires all reasons, and confirms through the backend', async () => {
         await open();
         await choose('school_board');
-        await row('road_safety').get('input').setValue('120');
+        await row('road_safety').get('[data-weight]').setValue('120');
         expect(row('road_safety').get('[data-relative-weight]').text()).toBe('75,0%');
         await justify();
         await button('Bevestig configuratie').trigger('click');
@@ -68,7 +68,7 @@ describe('stakeholder role settings', () => {
         expect(validateStakeholderConfiguration.mock.calls[0][0].criteria[0].weight).toBe(120);
         expect(store.confirmedIds).toEqual(['school_board']);
         expect(wrapper.text()).toContain('door de backend gevalideerd');
-        await row('road_safety').get('textarea').setValue('');
+        await row('road_safety').get('[data-justification]').setValue('');
         expect(button('Bevestig configuratie').element.disabled).toBe(true);
         expect(store.confirmedIds).toEqual([]);
     });
@@ -79,16 +79,16 @@ describe('stakeholder role settings', () => {
         await wrapper.get('[data-add-criterion="energy_grid"]').trigger('click');
         expect(wrapper.findAll('[data-criterion]')).toHaveLength(3);
         expect(wrapper.find('[data-add-criterion="energy_grid"]').exists()).toBe(false);
-        await row('road_safety').get('input').setValue('12');
+        await row('road_safety').get('[data-weight]').setValue('12');
         await choose('mobility');
-        expect(row('road_safety').get('input').element.value).toBe('60');
+        expect(row('road_safety').get('[data-weight]').element.value).toBe('60');
         await choose('school_board');
-        expect(row('road_safety').get('input').element.value).toBe('12');
+        expect(row('road_safety').get('[data-weight]').element.value).toBe('12');
         await row('energy_grid').get('button').trigger('click');
         expect(wrapper.find('[data-criterion="energy_grid"]').exists()).toBe(false);
         await button('Herstel standaardwaarden').trigger('click');
-        expect(row('road_safety').get('input').element.value).toBe('60');
-        expect(row('road_safety').get('textarea').element.value).toBe('');
+        expect(row('road_safety').get('[data-weight]').element.value).toBe('60');
+        expect(row('road_safety').get('[data-justification]').element.value).toBe('');
     });
 
     it('shows backend rejection and preserves the draft when the modal is reopened', async () => {
@@ -103,19 +103,19 @@ describe('stakeholder role settings', () => {
         wrapper.unmount();
         await open();
         expect(fetchStakeholderCatalogue).toHaveBeenCalledOnce();
-        expect(row('road_safety').get('textarea').element.value).toBe('Mijn eigen reden voor deze keuze.');
+        expect(row('road_safety').get('[data-justification]').element.value).toBe('Mijn eigen reden voor deze keuze.');
     });
 
     it('can view but not edit or confirm while locked', async () => {
         await open({ locked: true });
         await choose('school_board');
-        expect(row('road_safety').get('input').element.disabled).toBe(true);
-        expect(row('road_safety').get('textarea').element.disabled).toBe(true);
+        expect(row('road_safety').get('[data-weight]').element.disabled).toBe(true);
+        expect(row('road_safety').get('[data-justification]').element.disabled).toBe(true);
         expect(wrapper.get('[data-add-criterion]').element.disabled).toBe(true);
         expect(button('Herstel standaardwaarden').element.disabled).toBe(true);
         expect(button('Bevestig configuratie').element.disabled).toBe(true);
         await wrapper.setProps({ locked: false, language: 'en' });
-        expect(row('road_safety').get('input').element.disabled).toBe(false);
+        expect(row('road_safety').get('[data-weight]').element.disabled).toBe(false);
         expect(wrapper.text()).toContain('School board');
         expect(wrapper.text()).toContain('Your justification');
     });

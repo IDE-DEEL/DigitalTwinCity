@@ -130,6 +130,7 @@ onBeforeUnmount(() => {
                                 <p>{{ labels.swingHelp }}</p>
                             </div>
                             <StakeholderCriteriaEditor
+                                :key="store.selectedRoleId"
                                 :catalogue="store.catalogue.criteria"
                                 :selected="store.selectedDraft.criteria"
                                 :examples="store.currentExamples"
@@ -141,6 +142,8 @@ onBeforeUnmount(() => {
                                 @remove="remove"
                                 @weight="(id, value) => update(id, 'weight', value)"
                                 @why="(id, value) => update(id, 'why', value)"
+                                @formula="(id, value) => update(id, 'formula', value)"
+                                @reset-formula="id => !locked && store.resetFormula(id)"
                             />
                             <p v-for="error in store.currentValidation.global" :key="error" class="error" role="alert">
                                 {{ labels[error] }}
