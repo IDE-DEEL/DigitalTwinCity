@@ -20,14 +20,41 @@ class RunHistoryAPITests(unittest.TestCase):
         from sqlalchemy import create_engine
         from sqlalchemy.orm import sessionmaker
 
-        from backend.api.v1.run_history_api import router
-        from backend.core.config import settings
-        from backend.data.db.database import Base, get_db
-        from backend.data.repositories.run_history_repo import RunHistoryRepository
-        from backend.domain.access_codes import AccessCode
-        from backend.domain.run_history import SimulationRunRecord, StakeholderAssessmentRecord
+        # Configuration is constructed at import time. Supply test-only values
+        # before importing the real API and database modules so neither a
+        # deployment .env file nor PostgreSQL/MQTT credentials are required.
+        with patch.dict("os.environ", {
+            "POSTGRES_USER": "test",
+            "POSTGRES_PASSWORD": "test",
+            "POSTGRES_DB": "test",
+            "DATABASE_URL": "sqlite:///:memory:",
+            "ADMIN_USERNAME": "test",
+            "ADMIN_PASSWORD": "test",
+            "SECRET_KEY": "test-only-run-history-signing-key-not-for-production",
+            "MQTT_HOST": "test.invalid",
+            "MQTT_USERNAME": "test",
+            "MQTT_PASSWORD": "test",
+            "CORS_ALLOW_ORIGINS": "",
+            "SESSION_COOKIE_NAME": "test_run_history",
+            "SESSION_COOKIE_SECURE": "false",
+        }):
+            from backend.core import config
+            from backend.api.v1 import auth_dependencies, run_history_api
+            from backend.data.db.database import Base, get_db
+            from backend.data.repositories.run_history_repo import RunHistoryRepository
+            from backend.domain.access_codes import AccessCode
+            from backend.domain.run_history import SimulationRunRecord, StakeholderAssessmentRecord
 
-        self.settings = settings
+            self.settings = config.Settings(_env_file=None)
+
+        # Other tests may already have imported the settings singleton. Use
+        # the same isolated settings for signing, HTTP and WebSocket verification.
+        for module in (config, auth_dependencies, run_history_api):
+            settings_patch = patch.object(module, "settings", self.settings)
+            settings_patch.start()
+            self.addCleanup(settings_patch.stop)
+
+        router = run_history_api.router
         self.jwt = jwt
         self.AccessCode = AccessCode
         self.repository = RunHistoryRepository
@@ -98,7 +125,7 @@ class RunHistoryAPITests(unittest.TestCase):
         self.client.cookies.set(self.settings.SESSION_COOKIE_NAME, "invalid")
         self.assertEqual(self.client.get(self.path).status_code, 401)
         forged = self.jwt.encode({"sub": "code_1", "exp": datetime.now(timezone.utc) + timedelta(minutes=5)},
-                                 "different-signing-key", algorithm="HS256")
+                                 "different-signing-key-for-negative-test-only", algorithm="HS256")
         self.client.cookies.set(self.settings.SESSION_COOKIE_NAME, forged)
         self.assertEqual(self.client.get(self.path).status_code, 401)
         self.login("code_1", exp=datetime.now(timezone.utc) - timedelta(minutes=1))

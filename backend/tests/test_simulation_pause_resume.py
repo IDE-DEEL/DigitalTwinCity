@@ -62,6 +62,7 @@ class SimulationPauseResumeTests(unittest.IsolatedAsyncioTestCase):
             sleep=clock.sleep,
             create_task=asyncio.create_task,
             CancelledError=asyncio.CancelledError,
+            to_thread=asyncio.to_thread,
         )
         parameters = start_parameters(demo=demo)
         parameters["simulationSpeed"] = 1
