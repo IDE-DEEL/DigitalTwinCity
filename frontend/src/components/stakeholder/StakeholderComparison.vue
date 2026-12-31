@@ -1,5 +1,6 @@
 <script setup>
 import { computed } from 'vue';
+import { validAssessment } from '../../logic/stakeholder/assessmentValidation.js';
 import { compareAssessments } from '../../logic/stakeholder/assessmentComparison.js';
 import { formatResultNumber, stakeholderResultLabels } from '../../constants/stakeholderResultLabels.js';
 import { runHistoryLabels } from '../../constants/runHistoryLabels.js';
@@ -13,7 +14,8 @@ const props = defineProps({
 });
 const labels = computed(() => stakeholderResultLabels(props.language));
 const history = computed(() => runHistoryLabels(props.language));
-const comparison = computed(() => compareAssessments(props.left, props.right));
+const valid = computed(() => validAssessment(props.left) && validAssessment(props.right));
+const comparison = computed(() => valid.value ? compareAssessments(props.left, props.right) : null);
 const number = value => formatResultNumber(value, props.language);
 const signed = value => value === null ? labels.value.noDelta : (value > 0 ? '+' : '') + number(value);
 function name(id) {
@@ -26,7 +28,8 @@ function name(id) {
 
 <template>
     <section class="comparison">
-        <p v-if="!comparison">{{ labels.pickTwo }}</p>
+        <p v-if="!valid" role="alert">{{ labels.invalid }}</p>
+        <p v-else-if="!comparison">{{ labels.pickTwo }}</p>
         <template v-else>
             <h4>{{ labels[comparison.kind] }}</h4>
             <p>{{ comparison.totalDelta === null ? labels.contextual : labels.comparable }}</p>

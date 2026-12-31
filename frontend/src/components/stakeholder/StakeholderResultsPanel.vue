@@ -72,7 +72,8 @@ onBeforeUnmount(() => { ++request; ++catalogueRequest; });
             <button type="button" :disabled="loading" @click="refresh">{{ history.refresh }}</button>
         </header>
         <p class="intro">{{ labels.intro }}</p>
-        <div v-if="catalogueError" role="alert" class="error">
+        <p v-if="catalogueLoading" role="status">{{ history.loading }} ({{ labels.catalogue }})</p>
+        <div v-else-if="catalogueError" role="alert" class="error">
             {{ labels.catalogueError }} <button type="button" @click="loadCatalogue">{{ labels.retry }}</button>
         </div>
         <p v-if="loading" role="status">{{ history.loading }}</p>

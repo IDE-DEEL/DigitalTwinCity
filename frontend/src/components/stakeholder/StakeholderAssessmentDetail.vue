@@ -1,5 +1,6 @@
 <script setup>
 import { computed } from 'vue';
+import { validAssessment } from '../../logic/stakeholder/assessmentValidation.js';
 import { stakeholderResultLabels, formatResultDate, formatResultNumber } from '../../constants/stakeholderResultLabels.js';
 import { criterionText } from '../../constants/stakeholderLabels.js';
 import { runHistoryLabels } from '../../constants/runHistoryLabels.js';
@@ -24,7 +25,8 @@ const indicator = id => matchingCatalogue.value?.indicators?.find(item => item.i
 const usedValues = criterion => criterion.indicatorValues && typeof criterion.indicatorValues === 'object'
     && !Array.isArray(criterion.indicatorValues) ? Object.entries(criterion.indicatorValues) : null;
 const isScore = value => Number.isFinite(value) && value >= 0 && value <= 100;
-const total = computed(() => isScore(assessment.value?.result?.total) ? assessment.value.result.total : null);
+const valid = computed(() => validAssessment(props.selection));
+const total = computed(() => valid.value ? assessment.value.result.total : null);
 const number = value => formatResultNumber(value, props.language);
 const score = value => isScore(value) ? number(value) + ' / 100' : labels.value.unavailable;
 </script>
@@ -43,6 +45,7 @@ const score = value => isScore(value) ? number(value) + ' / 100' : labels.value.
             </div>
             <progress v-if="total !== null" :value="total" max="100" :aria-label="history.total"></progress>
         </header>
+        <p v-if="!valid" role="alert" class="warning">{{ labels.invalid }}</p>
         <dl class="facts">
             <div><dt>{{ history.scenario }}</dt><dd>{{ run.scenario }}</dd></div>
             <div><dt>{{ history.status }}</dt><dd>{{ history.statuses[run.status] ?? run.status }}</dd></div>
@@ -57,13 +60,13 @@ const score = value => isScore(value) ? number(value) + ' / 100' : labels.value.
         <section v-for="(criterion, index) in criteria" :key="index" class="criterion-detail">
             <header>
                 <h5>{{ criterionName(criterion.criterion) }}</h5>
-                <strong>{{ score(criterion.score) }}</strong>
+                <strong>{{ valid ? score(criterion.score) : labels.unavailable }}</strong>
             </header>
             <dl class="facts">
                 <div><dt>{{ labels.value }}</dt><dd>{{ criterion.value ?? labels.unavailable }}</dd></div>
                 <div><dt>{{ history.weight }}</dt><dd>{{ number(criterion.weight) }}</dd></div>
                 <div><dt>{{ history.relative }}</dt><dd>{{ Number.isFinite(criterion.normalizedWeight) ? number(criterion.normalizedWeight * 100) + '%' : labels.unavailable }}</dd></div>
-                <div><dt>{{ history.contribution }}</dt><dd>{{ number(criterion.contribution) }}</dd></div>
+                <div><dt>{{ history.contribution }}</dt><dd>{{ valid ? number(criterion.contribution) : labels.unavailable }}</dd></div>
             </dl>
             <dl class="explanation">
                 <dt>{{ history.formula }}</dt>
